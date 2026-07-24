@@ -39,6 +39,7 @@ class ChunkMetadata:
     token_count: int            # chunk 的 token 数
     parent_id: str | None       # 所属 parent chunk 的 chunk_id（仅 child 有值）
     chunk_level: str            # "parent" 或 "child"
+    dataset_source: str | None = None   # 数据集来源标记
 
 
 @dataclass
@@ -218,6 +219,74 @@ def ingest_file(
 
     if on_progress:
         on_progress(40, f"分块完成（{len(chunks)} 块），正在向量化…")
+
+    return chunks
+
+
+def ingest_text(
+    text: str,
+    filename: str = "text_input",
+    file_type: str = "txt",
+    chunk_strategy: str = "fixed",
+    chunk_size: int = 512,
+    chunk_overlap: int = 64,
+    parent_chunk_size: int = 2048,
+    tokenizer_model: str = "gpt-4o",
+    dataset_source: str | None = None,
+    on_progress=None,
+) -> list[Chunk]:
+    """从文本字符串直接分块（跳过文件解析）。
+
+    适用于程序化导入文本数据（如数据集）的场景。
+
+    参数:
+        text:              原始文本
+        filename:          来源文件名（写入元数据）
+        file_type:         文件类型标记
+        chunk_strategy:    分块策略
+        chunk_size:        child chunk 的 token 数
+        chunk_overlap:     重叠 token 数
+        parent_chunk_size: parent chunk 的 token 数（仅 hierarchical 模式）
+        tokenizer_model:   tiktoken 使用的模型名
+        on_progress:       进度回调
+
+    返回:
+        list[Chunk]
+    """
+    enc = get_tokenizer(tokenizer_model)
+
+    if on_progress:
+        on_progress(5, "正在清洗文本…")
+
+    raw_text = clean_text(text)
+    if not raw_text:
+        return []
+
+    if on_progress:
+        on_progress(30, "文本清洗完成，正在分块…")
+
+    if chunk_strategy == "hierarchical":
+        parent_tc, child_tc = split_hierarchical(
+            raw_text, parent_chunk_size, chunk_size, chunk_overlap, enc, None,
+        )
+        chunks = _text_chunks_to_chunks(parent_tc, filename, file_type, enc, level="parent", parent_id_map=None)
+        parent_id_map = _build_parent_map(parent_tc, child_tc, chunks)
+        child_chunks = _text_chunks_to_chunks(child_tc, filename, file_type, enc, level="child", parent_id_map=parent_id_map)
+        chunks.extend(child_chunks)
+    else:
+        if chunk_strategy == "semantic":
+            text_chunks = split_semantic(raw_text, chunk_size, chunk_overlap, enc, None)
+        else:
+            text_chunks = split_fixed(raw_text, chunk_size, chunk_overlap, enc, None)
+        chunks = _text_chunks_to_chunks(text_chunks, filename, file_type, enc, level="parent", parent_id_map=None)
+
+    # 标记数据集来源
+    if dataset_source:
+        for c in chunks:
+            c.metadata.dataset_source = dataset_source
+
+    if on_progress:
+        on_progress(50, f"分块完成（{len(chunks)} 块）")
 
     return chunks
 

@@ -1,7 +1,7 @@
 """
 仪表盘 API：系统监控指标端点，仅管理员可访问。
 
-提供服务质量概览、延迟分解、错误率、反馈趋势、Token 消耗、告警等数据。
+提供服务质量概览、检索诊断、生成质量、成本监控、告警等数据。
 """
 
 from __future__ import annotations
@@ -12,26 +12,90 @@ from sqlalchemy.orm import Session
 from backend.api.auth import require_admin
 from backend.db.session import get_db
 from backend.db.crud import (
-    get_dashboard_overview,
+    get_dashboard_overview_v2,
     get_latency_breakdown,
     get_hourly_feedback_trend,
     get_top_disliked_docs,
     get_token_usage_by_model,
-    get_dashboard_alerts,
+    get_dashboard_alerts_v2,
+    get_retrieval_diagnostics,
+    get_generation_quality_trend,
+    get_token_trend,
+    get_top_expensive_queries,
 )
 from backend.middleware.metrics import metrics_store
 
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
 
 
+# ---------------------------------------------------------------------------
+# 顶部概览
+# ---------------------------------------------------------------------------
+
 @router.get("/overview")
 def overview(
     user=Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    """服务质量概览：今日问答量、P95 延迟、满意度。"""
-    return get_dashboard_overview(db)
+    """服务质量概览：今日问答量、P95 延迟、满意度、错误率。"""
+    return get_dashboard_overview_v2(db)
 
+
+# ---------------------------------------------------------------------------
+# 检索诊断
+# ---------------------------------------------------------------------------
+
+@router.get("/retrieval-diagnostics")
+def retrieval_diagnostics(
+    hours: int = Query(24, ge=1, le=168),
+    user=Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """检索诊断：分数分布 + 无结果率趋势。"""
+    return get_retrieval_diagnostics(db, hours)
+
+
+# ---------------------------------------------------------------------------
+# 生成质量
+# ---------------------------------------------------------------------------
+
+@router.get("/generation-quality")
+def generation_quality(
+    hours: int = Query(24, ge=1, le=168),
+    user=Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """生成质量趋势：忠实度/利用率/幻觉率。"""
+    return get_generation_quality_trend(db, hours)
+
+
+# ---------------------------------------------------------------------------
+# 成本监控
+# ---------------------------------------------------------------------------
+
+@router.get("/token-trend")
+def token_trend(
+    hours: int = Query(24, ge=1, le=168),
+    user=Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """Token 消耗趋势（按小时）。"""
+    return get_token_trend(db, hours)
+
+
+@router.get("/top-expensive-queries")
+def top_expensive_queries(
+    limit: int = Query(10, ge=1, le=50),
+    user=Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """高频消耗 Query TOP N。"""
+    return get_top_expensive_queries(db, limit)
+
+
+# ---------------------------------------------------------------------------
+# 兼容保留端点
+# ---------------------------------------------------------------------------
 
 @router.get("/latency-breakdown")
 def latency_breakdown(
@@ -87,8 +151,8 @@ def alerts(
     user=Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    """当前告警列表。"""
-    return get_dashboard_alerts(db)
+    """当前告警列表（P0/P1 级别）。"""
+    return get_dashboard_alerts_v2(db)
 
 
 @router.get("/http-overview")

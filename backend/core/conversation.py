@@ -394,16 +394,10 @@ class ConversationManager:
         # 问题改写器
         if self._rewrite_enabled:
             from openai import AsyncOpenAI
+            from backend.config.settings import PROVIDER_URL_MAP
             llm_cfg = cfg.get("llm_config", {})
             provider = cfg.get("llm_provider", "deepseek")
-            url_map = {
-                "deepseek": "https://api.deepseek.com/v1",
-                "openai": "https://api.openai.com/v1",
-                "zhipu": "https://open.bigmodel.cn/api/paas/v4",
-                "qwen": "https://dashscope.aliyuncs.com/compatible-mode/v1",
-                "mimo": "https://api.xiaomi.com/v1",
-            }
-            base_url = llm_cfg.get("base_url") or url_map.get(provider, "https://api.deepseek.com/v1")
+            base_url = llm_cfg.get("base_url") or PROVIDER_URL_MAP.get(provider, "https://api.deepseek.com/v1")
             api_key = llm_cfg.get("api_key", "")
             model = llm_cfg.get("model", "deepseek-chat")
 

@@ -34,31 +34,10 @@ class RetrievalResult:
 # 分词
 # ===========================================================================
 
-# 中文字符检测
-_CHINESE_PATTERN = re.compile(r"[一-鿿]")
-
-
 def _tokenize(text: str) -> list[str]:
-    """自动检测语言并分词。
-
-    - 纯中文: jieba 分词
-    - 纯英文: lower() + split()
-    - 混合: jieba 分词（jieba 也能处理英文单词）
-    """
-    if not text:
-        return []
-
-    has_chinese = bool(_CHINESE_PATTERN.search(text))
-
-    if has_chinese:
-        import jieba
-        tokens = list(jieba.cut(text))
-        # 去除纯空白 token
-        return [t.strip().lower() for t in tokens if t.strip()]
-    else:
-        # 纯英文：按空格和标点分割
-        tokens = re.findall(r"[a-zA-Z0-9]+", text.lower())
-        return tokens
+    """自动检测语言并分词。"""
+    from backend.utils.text_utils import tokenize_for_search
+    return tokenize_for_search(text)
 
 
 # ===========================================================================
@@ -318,9 +297,6 @@ class QueryExpander:
 
     def _get_llm(self):
         if self._llm is None:
-            from backend.core.embedding import _PROVIDER_REGISTRY as EMB_REGISTRY
-            # 复用 embedding 模块的 provider 注册表思路，直接用 LLM 的
-            # 这里延迟导入避免循环
             from backend.config.settings import LLM_CONFIG
             cfg = {**LLM_CONFIG, **self._llm_config}
 
@@ -331,16 +307,9 @@ class QueryExpander:
     @staticmethod
     def _create_llm(provider: str, config: dict):
         from openai import AsyncOpenAI
+        from backend.config.settings import PROVIDER_URL_MAP
 
-        url_map = {
-            "deepseek": "https://api.deepseek.com/v1",
-            "openai": "https://api.openai.com/v1",
-            "zhipu": "https://open.bigmodel.cn/api/paas/v4",
-            "qwen": "https://dashscope.aliyuncs.com/compatible-mode/v1",
-            "mimo": "https://api.xiaomi.com/v1",
-        }
-
-        base_url = config.get("base_url") or url_map.get(provider, "")
+        base_url = config.get("base_url") or PROVIDER_URL_MAP.get(provider, "")
         api_key = config.get("api_key", "")
         model = config.get("model", "deepseek-chat")
 
@@ -409,19 +378,25 @@ class HybridRetriever:
         search_filter: SearchFilter | None = None,
         top_k: int | None = None,
         strategy: str = "hybrid",
+        use_parent_child: bool = False,
     ) -> list[RetrievalResult]:
         """统一检索入口。
 
         参数:
-            query:         用户查询
-            search_filter: 元数据过滤
-            top_k:         返回结果数（默认用配置值）
-            strategy:      "dense" / "sparse" / "hybrid"
+            query:            用户查询
+            search_filter:    元数据过滤
+            top_k:            返回结果数（默认用配置值）
+            strategy:         "dense" / "sparse" / "hybrid"
+            use_parent_child: 是否启用父子索引（检索 child，返回 parent）
 
         返回:
             list[RetrievalResult]，按 score 降序
         """
         top_k = top_k or self._final_top_k
+
+        # 父子索引模式：先搜 child chunks，再替换为 parent chunks
+        if use_parent_child:
+            return await self._retrieve_parent_child(query, search_filter, top_k, strategy)
 
         # 查询扩展
         if self._expand_enabled and strategy in ("dense", "hybrid"):
@@ -450,6 +425,120 @@ class HybridRetriever:
         # 去重 + 截断
         results = self._deduplicate(results)
         return results[:top_k]
+
+    async def _retrieve_parent_child(
+        self,
+        query: str,
+        search_filter: SearchFilter | None,
+        top_k: int,
+        strategy: str,
+    ) -> list[RetrievalResult]:
+        """父子索引检索：用 child chunks 检索，返回对应的 parent chunks。
+
+        流程：
+        1. 过滤只搜 level=child 的 chunks
+        2. 检索 top_k * 3 个 child chunks（多取一些，因为多个 child 可能对应同一个 parent）
+        3. 根据 parent_id 去重，获取对应的 parent chunks
+        4. 返回 top_k 个 parent chunks
+        """
+        from backend.core.vector_store import SearchFilter
+
+        # 构建 child-only 过滤器
+        child_filter = SearchFilter(
+            kb_id=search_filter.kb_id if search_filter else None,
+            chunk_level="child",
+        )
+
+        # 多取 child chunks（因为多个 child 可能对应同一个 parent）
+        child_top_k = top_k * 3
+
+        # 查询扩展
+        if self._expand_enabled and strategy in ("dense", "hybrid"):
+            queries = await self._expander.expand(query, method=self._expand_method)
+        else:
+            queries = [query]
+
+        # 稠密检索（只搜 child）
+        dense_results: list[RetrievalResult] = []
+        if strategy in ("dense", "hybrid"):
+            dense_results = await self._multi_query_dense(queries, child_filter)
+
+        # 稀疏检索（只搜 child）
+        sparse_results: list[RetrievalResult] = []
+        if strategy in ("sparse", "hybrid"):
+            sparse_results = self._sparse_search(query, child_filter)
+
+        # 融合
+        if strategy == "dense":
+            child_results = dense_results
+        elif strategy == "sparse":
+            child_results = sparse_results
+        else:
+            child_results = self._rrf_fuse(dense_results, sparse_results, self._rrf_k)
+
+        # 去重 + 截断到 child_top_k
+        child_results = self._deduplicate(child_results)[:child_top_k]
+
+        if not child_results:
+            return []
+
+        # 收集 parent_id，去重
+        parent_ids = []
+        seen_parent_ids = set()
+        for r in child_results:
+            pid = r.metadata.get("parent_id", "")
+            if pid and pid not in seen_parent_ids:
+                parent_ids.append(pid)
+                seen_parent_ids.add(pid)
+
+        if not parent_ids:
+            # 没有 parent_id，回退返回 child results
+            return child_results[:top_k]
+
+        # 从向量库获取 parent chunks
+        parent_results = await self._get_parent_chunks(parent_ids, search_filter)
+
+        # 按 child 的最高分数排序 parent（保持相关性排序）
+        parent_score_map = {}
+        for r in child_results:
+            pid = r.metadata.get("parent_id", "")
+            if pid:
+                parent_score_map[pid] = max(parent_score_map.get(pid, 0), r.score)
+
+        parent_results.sort(key=lambda x: parent_score_map.get(x.chunk_id, 0), reverse=True)
+
+        return parent_results[:top_k]
+
+    async def _get_parent_chunks(
+        self,
+        parent_ids: list[str],
+        search_filter: SearchFilter | None,
+    ) -> list[RetrievalResult]:
+        """从向量库获取 parent chunks。"""
+        try:
+            client = self._vector_store._get_client()
+            collection_name = f"kb_{search_filter.kb_id}" if search_filter else None
+            if not collection_name:
+                return []
+
+            collection = client.get_collection(collection_name)
+            data = collection.get(
+                ids=parent_ids,
+                include=["documents", "metadatas"],
+            )
+
+            results = []
+            for chunk_id, text, meta in zip(data["ids"], data["documents"], data["metadatas"]):
+                results.append(RetrievalResult(
+                    chunk_id=chunk_id,
+                    content=text or "",
+                    metadata=meta or {},
+                    score=1.0,  # parent chunks 的分数由 child 排序决定
+                    source="parent",
+                ))
+            return results
+        except Exception:
+            return []
 
     def index_chunks(self, chunks: list[Any]) -> None:
         """构建/更新 BM25 索引。
@@ -517,13 +606,27 @@ class HybridRetriever:
 
         for q in queries:
             try:
-                emb = await self._embedding_service.embed_query(q)
+                # BAAI/bge 系列模型需要 query 前缀才能产生好的检索效果
+                prefixed_q = self._apply_query_prefix(q)
+                emb = await self._embedding_service.embed_query(prefixed_q)
                 results = await self._dense_search(q, emb, search_filter, self._initial_top_k)
                 all_results.extend(results)
             except Exception:
                 continue
 
         return all_results
+
+    @staticmethod
+    def _apply_query_prefix(query: str) -> str:
+        """为 BAAI/bge 系列模型添加 query 前缀。
+
+        bge-m3 / bge-large 等模型在检索时需要为 query 添加特定前缀，
+        才能产生与文档向量匹配的查询向量。
+        """
+        # 如果已经有前缀，不重复添加
+        if query.startswith("Represent this sentence"):
+            return query
+        return f"Represent this sentence for searching relevant passages: {query}"
 
     # -- 稀疏检索 -----------------------------------------------------------
 
@@ -624,10 +727,11 @@ class HybridRetriever:
             return False
         if search_filter.chunk_level is not None and meta.get("chunk_level") != search_filter.chunk_level:
             return False
+        if search_filter.doc_type is not None and meta.get("doc_type") != search_filter.doc_type:
+            return False
         return True
 
     @staticmethod
     def _chunk_meta_to_dict(meta) -> dict:
-        if hasattr(meta, "__dataclass_fields__"):
-            return {k: v for k, v in meta.__dict__.items() if v is not None}
-        return dict(meta) if isinstance(meta, dict) else {}
+        from backend.utils.data_utils import metadata_to_dict
+        return metadata_to_dict(meta)

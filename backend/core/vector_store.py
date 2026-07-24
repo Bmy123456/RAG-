@@ -14,6 +14,12 @@
 
 from __future__ import annotations
 
+import os
+
+# 在进程级别禁用 ChromaDB 遥测，避免 posthog capture() 兼容性报错
+os.environ.setdefault("ANONYMIZED_TELEMETRY", "False")
+os.environ.setdefault("POSTHOG_DISABLED", "1")
+
 import uuid
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
@@ -38,6 +44,8 @@ class SearchFilter:
     filename: str | None = None         # 文件名（支持前缀匹配）
     chunk_level: str | None = None      # parent / child
     modality: str | None = None         # text / image（多模态预留）
+    dataset_source: str | None = None   # 数据集来源标记
+    doc_type: str | None = None         # 文档类型 (concept/task/tutorial/reference/...)
     created_after: str | None = None    # 时间下限 (ISO 格式)
     created_before: str | None = None   # 时间上限 (ISO 格式)
     chunk_ids: list[str] | None = None  # 指定 chunk_id 列表
@@ -146,16 +154,18 @@ class ChromaVectorStore(BaseVectorStore):
 
     def _get_client(self):
         if self._client is None:
+            import chromadb
+            from chromadb.config import Settings
+            settings = Settings(anonymized_telemetry=False)
+
             host = self._config.get("host")
             port = self._config.get("port")
             if host and port:
-                import chromadb
-                self._client = chromadb.HttpClient(host=host, port=int(port))
+                self._client = chromadb.HttpClient(host=host, port=int(port), settings=settings)
             else:
-                import chromadb
                 from pathlib import Path
                 Path(self._persist_directory).mkdir(parents=True, exist_ok=True)
-                self._client = chromadb.PersistentClient(path=self._persist_directory)
+                self._client = chromadb.PersistentClient(path=self._persist_directory, settings=settings)
         return self._client
 
     # -- Collection 管理 ----------------------------------------------------
@@ -408,6 +418,10 @@ class ChromaVectorStore(BaseVectorStore):
             conditions.append({"chunk_level": {"$eq": search_filter.chunk_level}})
         if search_filter.modality is not None:
             conditions.append({"modality": {"$eq": search_filter.modality}})
+        if search_filter.dataset_source is not None:
+            conditions.append({"dataset_source": {"$eq": search_filter.dataset_source}})
+        if search_filter.doc_type is not None:
+            conditions.append({"doc_type": {"$eq": search_filter.doc_type}})
 
         if not conditions:
             return None
@@ -418,13 +432,8 @@ class ChromaVectorStore(BaseVectorStore):
     @staticmethod
     def _chunk_metadata_to_dict(meta) -> dict:
         """将 ChunkMetadata dataclass 转为 dict（去掉 None 值字段）"""
-        if hasattr(meta, "__dataclass_fields__"):
-            d = {}
-            for k, v in meta.__dict__.items():
-                if v is not None:
-                    d[k] = v
-            return d
-        return dict(meta) if isinstance(meta, dict) else {}
+        from backend.utils.data_utils import metadata_to_dict
+        return metadata_to_dict(meta)
 
 
 # ===========================================================================

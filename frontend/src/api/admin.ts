@@ -75,6 +75,8 @@ export interface DashboardOverview {
   avg_latency_ms: number
   p95_latency_ms: number
   satisfaction_rate: number
+  error_rate: number
+  error_rate_percent: number
 }
 
 export interface LatencyBreakdown {
@@ -109,7 +111,7 @@ export interface DislikedDoc {
 }
 
 export interface Alert {
-  level: string
+  level: string       // critical / warning / info
   message: string
   timestamp: string
 }
@@ -124,6 +126,53 @@ export interface HttpOverview {
   p99_latency_ms: number
   qps: number
 }
+
+// 新增接口
+
+export interface RetrievalDiagnostics {
+  total_queries: number
+  empty_queries: number
+  empty_rate: number
+  score_distribution: {
+    query: string
+    retrieval_count: number
+    reranked_count: number
+    latency_ms: number
+    created_at: string | null
+  }[]
+  hourly_empty_rate: {
+    hour: string
+    total: number
+    empty_count: number
+    empty_rate: number
+  }[]
+}
+
+export interface GenerationQuality {
+  hour: string
+  faithfulness: number
+  utilization: number
+  hallucination: number
+  count: number
+}
+
+export interface TokenTrend {
+  hour: string
+  total_tokens: number
+  query_count: number
+}
+
+export interface ExpensiveQuery {
+  question: string
+  token_total: number
+  model: string
+  latency_ms: number
+  created_at: string | null
+}
+
+// ---------------------------------------------------------------------------
+// API 函数
+// ---------------------------------------------------------------------------
 
 export async function getDashboardOverview(): Promise<DashboardOverview> {
   const res = await client.get('/api/dashboard/overview')
@@ -162,5 +211,25 @@ export async function getAlerts(): Promise<Alert[]> {
 
 export async function getHttpOverview(hours = 24): Promise<HttpOverview> {
   const res = await client.get('/api/dashboard/http-overview', { params: { hours } })
+  return res.data
+}
+
+export async function getRetrievalDiagnostics(hours = 24): Promise<RetrievalDiagnostics> {
+  const res = await client.get('/api/dashboard/retrieval-diagnostics', { params: { hours } })
+  return res.data
+}
+
+export async function getGenerationQuality(hours = 24): Promise<GenerationQuality[]> {
+  const res = await client.get('/api/dashboard/generation-quality', { params: { hours } })
+  return res.data
+}
+
+export async function getTokenTrend(hours = 24): Promise<TokenTrend[]> {
+  const res = await client.get('/api/dashboard/token-trend', { params: { hours } })
+  return res.data
+}
+
+export async function getTopExpensiveQueries(limit = 10): Promise<ExpensiveQuery[]> {
+  const res = await client.get('/api/dashboard/top-expensive-queries', { params: { limit } })
   return res.data
 }

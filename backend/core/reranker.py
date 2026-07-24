@@ -51,11 +51,8 @@ class RerankInput:
     @staticmethod
     def from_chunk(c, score: float = 0.0) -> RerankInput:
         """从 ingestion.Chunk 转换"""
-        meta = {}
-        if hasattr(c.metadata, "__dataclass_fields__"):
-            meta = {k: v for k, v in c.metadata.__dict__.items() if v is not None}
-        elif isinstance(c.metadata, dict):
-            meta = c.metadata
+        from backend.utils.data_utils import metadata_to_dict
+        meta = metadata_to_dict(c.metadata)
         return RerankInput(
             chunk_id=c.chunk_id,
             content=c.text,
@@ -81,6 +78,10 @@ class RerankResult:
 class BaseReranker(ABC):
     """重排序器抽象基类。"""
 
+    def __init__(self, score_threshold: float = 0.0):
+        """score_threshold: 低于此分数的 chunk 将被丢弃（0.0 = 不过滤）。"""
+        self._score_threshold = score_threshold
+
     @abstractmethod
     async def rerank(
         self,
@@ -100,6 +101,12 @@ class BaseReranker(ABC):
         """
         ...
 
+    def _filter_by_threshold(self, results: list[RerankResult]) -> list[RerankResult]:
+        """过滤低于阈值的结果。"""
+        if self._score_threshold <= 0.0:
+            return results
+        return [r for r in results if r.score >= self._score_threshold]
+
     @property
     @abstractmethod
     def model_name(self) -> str:
@@ -112,9 +119,10 @@ class BaseReranker(ABC):
 # ===========================================================================
 
 class BgeReranker(BaseReranker):
-    """本地 bge-reranker 跨编码器模型。
+    """BAAI bge-reranker 跨编码器模型，支持本地推理和云端 API。
 
-    使用 sentence-transformers CrossEncoder 推理，线程池避免阻塞。
+    本地模式：通过 sentence-transformers CrossEncoder 推理（默认）
+    云端模式：配置 api_key + base_url 后走 HTTP API（兼容 SiliconFlow 等平台）
     """
 
     def __init__(
@@ -122,11 +130,20 @@ class BgeReranker(BaseReranker):
         model_name: str = "BAAI/bge-reranker-v2-m3",
         device: str = "cpu",
         max_workers: int = 2,
+        score_threshold: float = 0.0,
+        api_key: str | None = None,
+        base_url: str = "",
     ):
+        super().__init__(score_threshold=score_threshold)
         self._model_name = model_name
         self._device = device
-        self._executor = ThreadPoolExecutor(max_workers=max_workers)
-        self._model = None  # 延迟加载
+        self._api_key = api_key
+        self._base_url = base_url or "https://api.siliconflow.cn/v1"
+        self._cloud_mode = bool(api_key)
+
+        if not self._cloud_mode:
+            self._executor = ThreadPoolExecutor(max_workers=max_workers)
+            self._model = None  # 延迟加载
 
     def _load_model(self):
         if self._model is None:
@@ -135,7 +152,8 @@ class BgeReranker(BaseReranker):
 
     @property
     def model_name(self) -> str:
-        return self._model_name
+        mode = "cloud" if self._cloud_mode else "local"
+        return f"{self._model_name} ({mode})"
 
     async def rerank(
         self,
@@ -146,9 +164,79 @@ class BgeReranker(BaseReranker):
         if not documents:
             return []
 
+        if self._cloud_mode:
+            return await self._cloud_rerank(query, documents, top_k)
+        else:
+            return await self._local_rerank(query, documents, top_k)
+
+    async def _cloud_rerank(
+        self,
+        query: str,
+        documents: list[RerankInput],
+        top_k: int,
+    ) -> list[RerankResult]:
+        """云端 API 模式：调用 SiliconFlow 等平台的 Rerank API。"""
+        import aiohttp
+
+        url = f"{self._base_url}/rerank"
+        headers = {
+            "Authorization": f"Bearer {self._api_key}",
+            "Content-Type": "application/json",
+        }
+        payload = {
+            "model": self._model_name,
+            "query": query,
+            "documents": [doc.content[:4096] for doc in documents],
+            "top_n": min(top_k, len(documents)),
+            "return_documents": False,
+        }
+
+        try:
+            async with aiohttp.ClientSession() as session:
+                async with session.post(url, json=payload, headers=headers, timeout=aiohttp.ClientTimeout(total=30)) as resp:
+                    if resp.status != 200:
+                        text = await resp.text()
+                        raise RuntimeError(f"Rerank API 错误 ({resp.status}): {text[:200]}")
+                    data = await resp.json()
+        except Exception as e:
+            # 云端调用失败时回退到原始顺序
+            return [
+                RerankResult(
+                    chunk_id=doc.chunk_id,
+                    content=doc.content,
+                    metadata=doc.metadata,
+                    score=doc.original_score,
+                    original_score=doc.original_score,
+                )
+                for doc in documents[:top_k]
+            ]
+
+        results = []
+        for item in data.get("results", []):
+            idx = item.get("index", 0)
+            score = item.get("relevance_score", 0.0)
+            if 0 <= idx < len(documents):
+                doc = documents[idx]
+                results.append(RerankResult(
+                    chunk_id=doc.chunk_id,
+                    content=doc.content,
+                    metadata=doc.metadata,
+                    score=float(score),
+                    original_score=doc.original_score,
+                ))
+
+        return self._filter_by_threshold(results)
+
+    async def _local_rerank(
+        self,
+        query: str,
+        documents: list[RerankInput],
+        top_k: int,
+    ) -> list[RerankResult]:
+        """本地模式：sentence-transformers CrossEncoder 推理。"""
         loop = asyncio.get_event_loop()
         results = await loop.run_in_executor(
-            self._executor, self._sync_rerank, query, documents, top_k,
+            None, self._sync_rerank, query, documents, top_k,
         )
         return results
 
@@ -170,7 +258,7 @@ class BgeReranker(BaseReranker):
         scored = list(zip(documents, norm_scores))
         scored.sort(key=lambda x: x[1], reverse=True)
 
-        return [
+        results = [
             RerankResult(
                 chunk_id=doc.chunk_id,
                 content=doc.content,
@@ -180,6 +268,7 @@ class BgeReranker(BaseReranker):
             )
             for doc, score in scored[:top_k]
         ]
+        return self._filter_by_threshold(results)
 
 
 # ===========================================================================
@@ -194,7 +283,9 @@ class CohereReranker(BaseReranker):
         api_key: str,
         model: str = "rerank-multilingual-v3.0",
         top_n: int = 5,
+        score_threshold: float = 0.0,
     ):
+        super().__init__(score_threshold=score_threshold)
         self._api_key = api_key
         self._model = model
 
@@ -234,7 +325,7 @@ class CohereReranker(BaseReranker):
                 original_score=doc.original_score,
             ))
 
-        return results
+        return self._filter_by_threshold(results)
 
 
 # 修正拼写错误
@@ -255,7 +346,9 @@ class LLMPointwiseReranker(BaseReranker):
         base_url: str = "https://api.deepseek.com/v1",
         model: str = "deepseek-chat",
         max_concurrency: int = 5,
+        score_threshold: float = 0.0,
     ):
+        super().__init__(score_threshold=score_threshold)
         from openai import AsyncOpenAI
         self._client = AsyncOpenAI(api_key=api_key, base_url=base_url)
         self._model = model
@@ -308,7 +401,7 @@ class LLMPointwiseReranker(BaseReranker):
         scored = list(results)
         scored.sort(key=lambda x: x[1], reverse=True)
 
-        return [
+        reranked = [
             RerankResult(
                 chunk_id=doc.chunk_id,
                 content=doc.content,
@@ -318,6 +411,7 @@ class LLMPointwiseReranker(BaseReranker):
             )
             for doc, score in scored[:top_k]
         ]
+        return self._filter_by_threshold(reranked)
 
 
 # ===========================================================================
@@ -337,7 +431,9 @@ class LLMPairwiseReranker(BaseReranker):
         base_url: str = "https://api.deepseek.com/v1",
         model: str = "deepseek-chat",
         max_concurrency: int = 5,
+        score_threshold: float = 0.0,
     ):
+        super().__init__(score_threshold=score_threshold)
         from openai import AsyncOpenAI
         self._client = AsyncOpenAI(api_key=api_key, base_url=base_url)
         self._model = model
@@ -429,7 +525,7 @@ class LLMPairwiseReranker(BaseReranker):
                 original_score=doc.original_score,
             ))
 
-        return results
+        return self._filter_by_threshold(results)
 
 
 # ===========================================================================
@@ -460,31 +556,32 @@ def create_reranker(provider: str, config: dict) -> BaseReranker:
     if cls is None:
         raise ValueError(f"不支持的 Reranker: {provider}，可选: {list(_PROVIDER_REGISTRY.keys())}")
 
+    score_threshold = config.get("score_threshold", 0.0)
+
     if provider == "bge-reranker":
         return cls(
             model_name=config.get("model", "BAAI/bge-reranker-v2-m3"),
             device=config.get("device", "cpu"),
             max_workers=config.get("max_workers", 2),
+            score_threshold=score_threshold,
+            api_key=config.get("api_key"),
+            base_url=config.get("base_url", ""),
         )
     elif provider == "cohere":
         return cls(
             api_key=config["api_key"],
             model=config.get("model", "rerank-multilingual-v3.0"),
+            score_threshold=score_threshold,
         )
     else:
         # LLM-based rerankers
-        url_map = {
-            "deepseek": "https://api.deepseek.com/v1",
-            "openai": "https://api.openai.com/v1",
-            "zhipu": "https://open.bigmodel.cn/api/paas/v4",
-            "qwen": "https://dashscope.aliyuncs.com/compatible-mode/v1",
-            "mimo": "https://api.xiaomi.com/v1",
-        }
+        from backend.config.settings import PROVIDER_URL_MAP
         llm_provider = config.get("llm_provider", "deepseek")
-        base_url = config.get("base_url") or url_map.get(llm_provider, "")
+        base_url = config.get("base_url") or PROVIDER_URL_MAP.get(llm_provider, "")
         return cls(
             api_key=config.get("api_key", ""),
             base_url=base_url,
             model=config.get("model", "deepseek-chat"),
             max_concurrency=config.get("max_concurrency", 5),
+            score_threshold=score_threshold,
         )

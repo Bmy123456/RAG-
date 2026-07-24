@@ -76,6 +76,9 @@ class QueryLog(Base):
     generation_ms = Column(Integer, default=0)           # LLM 生成阶段耗时（毫秒）
     retrieved_chunk_ids = Column(Text, nullable=True)    # 初始召回 chunk_id JSON 数组
     reranked_chunk_ids = Column(Text, nullable=True)     # 重排序后 chunk_id JSON 数组
+    faithfulness_score = Column(Float, nullable=True)    # 忠实度评分（0~1）
+    utilization_rate = Column(Float, nullable=True)      # 引用利用率（0~1）
+    hallucination_rate = Column(Float, nullable=True)    # 幻觉率（0~1）
     created_at = Column(DateTime, default=datetime.utcnow)
 
     def to_dict(self) -> dict:
@@ -101,5 +104,8 @@ class QueryLog(Base):
             "generation_ms": self.generation_ms,
             "retrieved_chunk_ids": self.retrieved_chunk_ids,
             "reranked_chunk_ids": self.reranked_chunk_ids,
+            "faithfulness_score": self.faithfulness_score,
+            "utilization_rate": self.utilization_rate,
+            "hallucination_rate": self.hallucination_rate,
             "created_at": self.created_at.isoformat() if self.created_at else None,
         }

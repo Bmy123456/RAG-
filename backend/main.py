@@ -1,5 +1,8 @@
 """
 FastAPI 入口：注册路由、中间件、启动初始化。
+
+在 lifespan 中初始化所有 RAG 组件并挂载到 app.state，
+替代 chat.py 中的全局单例模式。
 """
 
 from __future__ import annotations
@@ -19,6 +22,7 @@ from backend.api.evaluation import router as eval_router
 from backend.api.auth import router as auth_router
 from backend.api.admin import router as admin_router
 from backend.api.dashboard import router as dashboard_router
+from backend.api.monitoring import router as monitoring_router
 from backend.middleware.metrics import MetricsMiddleware
 import backend.models  # noqa: F401  # 确保所有 ORM 表注册
 
@@ -27,8 +31,75 @@ STATIC_DIR = Path(__file__).parent / "static"
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """应用生命周期：启动时初始化数据库。"""
+    """应用生命周期：启动时初始化数据库和 RAG 组件。"""
+    # 初始化数据库
     init_db()
+
+    # ── 初始化 RAG 组件 ──────────────────────────────────
+    from backend.config.settings import (
+        EMBEDDING_CONFIG, EMBEDDING_CACHE_CONFIG,
+        VECTOR_STORE_CONFIG, RERANKER_CONFIG,
+        RETRIEVAL_CONFIG, CONVERSATION_CONFIG, GENERATOR_CONFIG,
+    )
+    from backend.core.embedding import EmbeddingService
+    from backend.core.vector_store import create_vector_store
+    from backend.core.retrieval import HybridRetriever
+    from backend.core.reranker import create_reranker
+    from backend.core.generator import AnswerGenerator
+    from backend.core.conversation import ConversationManager
+    from backend.core.rag_graph import build_rag_graph
+    from backend.db.session import SessionLocal
+
+    # Embedding 服务
+    embedding_svc = EmbeddingService(
+        provider=EMBEDDING_CONFIG["provider"],
+        config=EMBEDDING_CONFIG,
+        cache_config=EMBEDDING_CACHE_CONFIG,
+    )
+
+    # 向量存储
+    vector_store = create_vector_store(
+        VECTOR_STORE_CONFIG["provider"], VECTOR_STORE_CONFIG,
+    )
+
+    # 混合检索器
+    retriever = HybridRetriever(
+        vector_store=vector_store,
+        embedding_service=embedding_svc,
+        config={
+            "initial_top_k": RETRIEVAL_CONFIG["initial_top_k"],
+            "final_top_k": RETRIEVAL_CONFIG["final_top_k"],
+            "bm25_db_session_factory": SessionLocal,
+            "query_expansion": RETRIEVAL_CONFIG.get("query_expansion", {}),
+        },
+    )
+
+    # 重排序器
+    reranker = create_reranker(RERANKER_CONFIG["provider"], RERANKER_CONFIG)
+
+    # 回答生成器
+    generator = AnswerGenerator(GENERATOR_CONFIG)
+
+    # 对话管理器
+    conv_mgr = ConversationManager(CONVERSATION_CONFIG)
+
+    # 构建 LangGraph RAG 工作流图
+    rag_graph = build_rag_graph({
+        "conversation_manager": conv_mgr,
+        "retriever": retriever,
+        "reranker": reranker,
+        "generator": generator,
+    })
+
+    # 挂载到 app.state（路由通过 request.app.state 访问）
+    app.state.embedding_service = embedding_svc
+    app.state.vector_store = vector_store
+    app.state.retriever = retriever
+    app.state.reranker = reranker
+    app.state.generator = generator
+    app.state.conversation_manager = conv_mgr
+    app.state.rag_graph = rag_graph
+
     yield
 
 
@@ -58,6 +129,7 @@ app.include_router(chat_router)
 app.include_router(eval_router)
 app.include_router(admin_router)
 app.include_router(dashboard_router)
+app.include_router(monitoring_router)
 
 
 @app.get("/api/health")

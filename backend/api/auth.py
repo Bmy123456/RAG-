@@ -258,6 +258,34 @@ async def get_me(user: User = Depends(require_user)):
     return user.to_dict()
 
 
+class ChangePasswordRequest(BaseModel):
+    old_password: str
+    new_password: str
+
+
+@router.post("/change-password")
+async def change_password(
+    data: ChangePasswordRequest,
+    user: User = Depends(require_user),
+    db: Session = Depends(get_db),
+):
+    """修改密码。"""
+    # 验证旧密码
+    if not _verify_password(data.old_password, user.hashed_password):
+        raise HTTPException(status_code=400, detail="旧密码错误")
+
+    # 校验新密码强度
+    strength_err = _check_password_strength(data.new_password)
+    if strength_err:
+        raise HTTPException(status_code=400, detail=strength_err)
+
+    # 更新密码
+    user.hashed_password = _hash_password(data.new_password)
+    db.commit()
+
+    return {"ok": True, "message": "密码修改成功"}
+
+
 # ---------------------------------------------------------------------------
 # 管理员路由
 # ---------------------------------------------------------------------------

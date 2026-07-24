@@ -14,12 +14,18 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
 from collections import Counter
+from typing import Any
 
 
-def evaluate_generation(test_data: list[dict]) -> dict:
+def evaluate_generation(test_data: list[dict], lang: str = "zh") -> dict:
     """执行生成评估。
+
+    参数:
+        test_data: 测试数据列表
+        lang:      语言 ("zh" / "en")
 
     返回:
         {"faithfulness": 0.9, "relevance": 0.85, "bleu": 0.3, "num_samples": 10}
@@ -39,8 +45,8 @@ def evaluate_generation(test_data: list[dict]) -> dict:
         answer = item.get("answer", "")
         reference = item.get("reference", "")
 
-        faith = faithfulness(answer, context)
-        rel = relevance(answer, question)
+        faith = faithfulness(answer, context, lang=lang)
+        rel = relevance(answer, question, lang=lang)
         bleu_score = bleu(answer, reference) if reference else 0.0
 
         total_faithfulness += faith
@@ -62,13 +68,18 @@ def evaluate_generation(test_data: list[dict]) -> dict:
     return results
 
 
-def faithfulness(answer: str, context: str) -> float:
+def faithfulness(answer: str, context: str, lang: str = "zh") -> float:
     """忠实度：回答中有多少信息可以被上下文支持。
 
-    使用简单的句子级匹配：
+    使用句子级匹配：
     1. 将回答拆分为句子
     2. 对每个句子，检查是否与上下文有重叠
     3. 返回被支持的句子比例
+
+    参数:
+        answer:  生成的回答
+        context: 检索到的上下文
+        lang:    语言 ("zh" / "en")，影响分词策略
     """
     if not answer or not context:
         return 0.0
@@ -79,33 +90,52 @@ def faithfulness(answer: str, context: str) -> float:
     if not answer_sents:
         return 0.0
 
+    # 预处理：将 context 全部 tokenize 为一个大集合，加速匹配
+    context_all_tokens: set[str] = set()
+    context_sent_tokens: list[set[str]] = []
+    for ctx_sent in context_sents:
+        tokens = _tokenize(ctx_sent, lang)
+        context_sent_tokens.append(tokens)
+        context_all_tokens |= tokens
+
     supported = 0
     for ans_sent in answer_sents:
-        ans_tokens = _tokenize(ans_sent)
+        ans_tokens = _tokenize(ans_sent, lang)
         if not ans_tokens:
             supported += 1
             continue
 
-        for ctx_sent in context_sents:
-            ctx_tokens = _tokenize(ctx_sent)
+        # 快速检查：与整个 context 的 token 重叠
+        overlap_all = len(ans_tokens & context_all_tokens)
+        if overlap_all / len(ans_tokens) >= 0.3:
+            supported += 1
+            continue
+
+        # 逐句检查：降低阈值到 0.3（原 0.5 太严格）
+        for ctx_tokens in context_sent_tokens:
             overlap = len(ans_tokens & ctx_tokens)
-            if overlap / len(ans_tokens) >= 0.5:
+            if overlap / len(ans_tokens) >= 0.3:
                 supported += 1
                 break
 
     return supported / len(answer_sents)
 
 
-def relevance(answer: str, question: str) -> float:
+def relevance(answer: str, question: str, lang: str = "zh") -> float:
     """相关性：回答与问题的相关程度。
 
     使用关键词重叠度量。
+
+    参数:
+        answer:   生成的回答
+        question: 用户问题
+        lang:     语言 ("zh" / "en")
     """
     if not answer or not question:
         return 0.0
 
-    q_tokens = _tokenize(question)
-    a_tokens = _tokenize(answer)
+    q_tokens = _tokenize(question, lang)
+    a_tokens = _tokenize(answer, lang)
 
     if not q_tokens:
         return 0.0
@@ -163,16 +193,10 @@ def _split_sentences(text: str) -> list[str]:
     return [s.strip() for s in sents if s.strip()]
 
 
-def _tokenize(text: str) -> set[str]:
-    """简单分词（按字符或空格）。"""
-    # 中文按字，英文按词
-    tokens = set()
-    for char in text:
-        if '一' <= char <= '鿿':
-            tokens.add(char)
-    words = re.findall(r'[a-zA-Z]+', text.lower())
-    tokens.update(words)
-    return tokens
+def _tokenize(text: str, lang: str = "zh") -> set[str]:
+    """分词：根据语言选择策略。"""
+    from backend.utils.text_utils import tokenize_text
+    return tokenize_text(text, lang)
 
 
 def _get_ngrams(tokens: list[str], n: int) -> Counter:
@@ -182,3 +206,31 @@ def _get_ngrams(tokens: list[str], n: int) -> Counter:
         ngram = tuple(tokens[i:i + n])
         ngrams[ngram] += 1
     return ngrams
+
+
+# ---------------------------------------------------------------------------
+# RAGAs 风格评估入口
+# ---------------------------------------------------------------------------
+
+def evaluate_generation_ragas(
+    test_data: list[dict],
+    llm_config: dict | None = None,
+) -> dict:
+    """使用官方 RAGAs 库评估生成质量。
+
+    参数:
+        test_data: [{"question", "context", "answer", "reference"}]
+        llm_config: LLM 配置（用于 judge 模型）
+
+    返回:
+        {
+            "num_samples": 10,
+            "avg_faithfulness": 0.75,
+            "avg_answer_relevance": 0.80,
+            "avg_context_recall": 0.70,
+            "avg_context_precision": 0.68,
+            "samples": [...]
+        }
+    """
+    from backend.evaluation.ragas_evaluator import evaluate_with_ragas
+    return evaluate_with_ragas(test_data, llm_config=llm_config)

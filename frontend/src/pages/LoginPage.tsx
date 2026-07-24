@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Card, Form, Input, Button, Tabs, message, Typography } from 'antd'
-import { UserOutlined, LockOutlined, MailOutlined } from '@ant-design/icons'
+import { UserOutlined, LockOutlined, MailOutlined, KeyOutlined } from '@ant-design/icons'
 import { useAuthStore } from '../stores/authStore'
+import { changePassword } from '../api/auth'
 
 const { Title, Text } = Typography
 
@@ -42,6 +43,31 @@ export default function LoginPage() {
       navigate('/chat')
     } catch (err: any) {
       message.error(err?.response?.data?.detail || '注册失败')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleChangePassword = async (values: {
+    username: string
+    old_password: string
+    new_password: string
+    confirm_password: string
+  }) => {
+    if (values.new_password !== values.confirm_password) {
+      message.error('两次输入的新密码不一致')
+      return
+    }
+    setLoading(true)
+    try {
+      // 先登录获取 token
+      await login(values.username, values.old_password)
+      // 再修改密码
+      await changePassword(values.old_password, values.new_password)
+      message.success('密码修改成功，请用新密码登录')
+      setActiveTab('login')
+    } catch (err: any) {
+      message.error(err?.response?.data?.detail || '修改失败，请检查用户名和当前密码')
     } finally {
       setLoading(false)
     }
@@ -96,6 +122,37 @@ export default function LoginPage() {
           <Form.Item>
             <Button type="primary" htmlType="submit" loading={loading} block>
               注册
+            </Button>
+          </Form.Item>
+        </Form>
+      ),
+    },
+    {
+      key: 'change-password',
+      label: '修改密码',
+      children: (
+        <Form onFinish={handleChangePassword} size="large" autoComplete="off">
+          <Form.Item name="username" rules={[{ required: true, message: '请输入用户名' }]}>
+            <Input prefix={<UserOutlined />} placeholder="用户名" />
+          </Form.Item>
+          <Form.Item name="old_password" rules={[{ required: true, message: '请输入当前密码' }]}>
+            <Input.Password prefix={<LockOutlined />} placeholder="当前密码" />
+          </Form.Item>
+          <Form.Item
+            name="new_password"
+            rules={[
+              { required: true, message: '请输入新密码' },
+              { min: 8, message: '密码至少 8 位' },
+            ]}
+          >
+            <Input.Password prefix={<KeyOutlined />} placeholder="新密码（≥8位，含大小写+数字）" />
+          </Form.Item>
+          <Form.Item name="confirm_password" rules={[{ required: true, message: '请确认新密码' }]}>
+            <Input.Password prefix={<KeyOutlined />} placeholder="确认新密码" />
+          </Form.Item>
+          <Form.Item>
+            <Button type="primary" htmlType="submit" loading={loading} block>
+              修改密码
             </Button>
           </Form.Item>
         </Form>

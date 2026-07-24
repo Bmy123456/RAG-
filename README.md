@@ -12,6 +12,9 @@
 - **知识库权限**：私有知识库仅自己可见，支持公共知识库所有用户可读
 - **反馈系统**：用户可对回答标记有用/无用/纠正，管理员可审核和导出
 - **离线评估**：支持检索质量（Precision@K、Recall@K、MRR、MAP）和生成质量（忠实度、BLEU）评估
+- **LangGraph RAG 工作流**：5 节点有状态图编排（rewrite → retrieve → rerank → generate → log）
+- **在线监控**：Langfuse 追踪、分级告警（P0-P3）、Bad Case 挖掘、性能指标采集
+- **K8s 知识库**：内置 Kubernetes v1.34 官方文档（6400+ chunks），支持一键更新
 
 ## 快速开始
 
@@ -33,6 +36,9 @@ cp .env.example .env
 ```env
 SECRET_KEY=your-secret-key-here
 MIMO_API_KEY=sk-your-api-key-here
+EMBEDDING_PROVIDER=baai
+EMBEDDING_API_KEY=sk-your-embedding-key
+EMBEDDING_MODEL=BAAI/bge-m3
 ```
 
 ### 3. 启动后端
@@ -71,7 +77,7 @@ pnpm install
 pnpm build
 cd ..
 
-# 启动后端（自动托管 frontend/dist/ 静态文件）
+# 启动后端（自动托管 frontend dist/ 静态文件）
 uvicorn backend.main:app --host 0.0.0.0 --port 8000
 ```
 
@@ -83,23 +89,45 @@ uvicorn backend.main:app --host 0.0.0.0 --port 8000
 4. **开始对话** → 选择知识库，输入问题，支持多轮对话和会话切换
 5. **查看反馈** → 对回答提交反馈，管理员可审核和导出
 
+## K8s 知识库
+
+项目内置 Kubernetes v1.34 官方文档知识库，可通过脚本一键更新：
+
+```bash
+# 完整流程：拉取文档 → 入库 → 验证
+python scripts/ingest_k8s.py --lang en --category concepts tasks tutorials reference
+
+# 仅解析不入库（调试）
+python scripts/ingest_k8s.py --dry-run --max-files 10
+
+# 验证入库质量
+python scripts/verify_k8s_quality.py --kb-id 6
+
+# 离线评估
+python scripts/run_eval_pipeline.py --max-samples 10 --skip-ragas
+```
+
 ## 项目结构
 
 ```
 ├── backend/
-│   ├── api/            # API 路由 (auth, kb, chat, evaluation, admin)
-│   ├── core/           # RAG 引擎 (检索, 重排序, 生成, 对话管理, 嵌入)
+│   ├── api/            # API 路由 (auth, kb, chat, evaluation, admin, monitoring)
+│   ├── core/           # RAG 引擎 (rag_graph, 检索, 重排序, 生成, 对话管理, 嵌入)
 │   ├── db/             # 数据库引擎 + CRUD 操作
 │   ├── models/         # SQLAlchemy ORM + Pydantic 模型
-│   ├── config/         # 配置管理 (环境变量)
-│   ├── utils/          # 文档解析器 + 文本分块器
-│   └── evaluation/     # 离线 RAG 质量评估
+│   ├── config/         # 配置管理 (Pydantic BaseModel)
+│   ├── utils/          # 文档解析器 + 文本分块器 + 工具函数
+│   ├── evaluation/     # 离线 RAG 质量评估 (RAGAS + 自研指标)
+│   └── monitoring/     # 在线监控 (Langfuse 追踪 + 告警 + 性能指标)
 ├── frontend/           # React + TypeScript + Vite + Ant Design
 │   ├── src/api/        # API 层 (axios + JWT 拦截器)
 │   ├── src/stores/     # zustand 状态管理
 │   ├── src/pages/      # 页面组件 (对话, 知识库, 反馈, 评估, 监控)
 │   └── src/components/ # 通用组件 (布局, 会话列表, 反馈按钮)
-└── data/               # 持久化数据 (gitignore)
+├── data_processing/    # 数据处理 (K8s 文档解析器)
+├── scripts/            # 工具脚本 (入库, 评估, 验证)
+├── data/               # 持久化数据 (gitignore)
+└── docs/               # 重构文档 (spec, plan, task, checklist)
 ```
 
 ## 技术栈
@@ -107,15 +135,19 @@ uvicorn backend.main:app --host 0.0.0.0 --port 8000
 | 层 | 选型 |
 |----|------|
 | 后端框架 | FastAPI |
+| RAG 编排 | LangGraph（工作流图） |
+| 组件抽象 | LangChain（Embeddings、ChatOpenAI） |
 | 数据库 | SQLite + SQLAlchemy |
 | 向量数据库 | ChromaDB |
 | LLM | MiMo / DeepSeek / OpenAI（兼容 OpenAI 协议） |
-| 嵌入模型 | MiMo / 通义 / 本地 sentence-transformers |
+| Embedding | BAAI/bge-m3 / MiMo / 通义 / 本地 sentence-transformers |
+| Reranker | bge-reranker / Cohere / LLM 评分 |
 | 前端框架 | React 19 + TypeScript |
 | 前端构建 | Vite |
 | UI 组件库 | Ant Design 5 |
 | 状态管理 | zustand |
 | 认证 | JWT (python-jose + bcrypt) |
+| 在线监控 | Langfuse + 自研告警系统 |
 
 ## API 文档
 

@@ -31,10 +31,19 @@ chromadb
 # LLM 客户端
 openai
 
+# LangChain 生态（RAG 编排 + 组件抽象）
+langchain>=0.3,<0.4
+langchain-openai>=0.2,<0.3
+langchain-community>=0.3,<0.4
+langgraph>=0.2,<0.3
+langchain-cohere>=0.3,<0.4
+
 # Reranker
+bge-reranker
 cohere
 
-# 本地 Embedding 模型
+# Embedding 模型
+bge-embedding
 sentence-transformers
 
 # 认证
@@ -42,5 +51,12 @@ python-jose[cryptography]
 passlib[bcrypt]
 
 # 配置
+pydantic>=2.0
 pyyaml
 python-dotenv
+
+# 数据集
+datasets
+
+# 评估
+ragas

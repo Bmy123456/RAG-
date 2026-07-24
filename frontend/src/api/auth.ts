@@ -49,3 +49,11 @@ export async function getMe(): Promise<UserInfo> {
 export async function logout(): Promise<void> {
   await client.post('/api/auth/logout')
 }
+
+export async function changePassword(oldPassword: string, newPassword: string): Promise<{ ok: boolean; message: string }> {
+  const res = await client.post('/api/auth/change-password', {
+    old_password: oldPassword,
+    new_password: newPassword,
+  })
+  return res.data
+}

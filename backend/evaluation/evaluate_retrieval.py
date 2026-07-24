@@ -17,6 +17,11 @@ import json
 from pathlib import Path
 
 
+def hit_at_k(retrieved: list[str], relevant: set[str], k: int) -> float:
+    """Hit@K：前 K 个结果中是否包含至少一个相关文档。"""
+    return 1.0 if any(doc_id in relevant for doc_id in retrieved[:k]) else 0.0
+
+
 def precision_at_k(retrieved: list[str], relevant: set[str], k: int) -> float:
     """Precision@K：前 K 个结果中相关文档的比例。"""
     top_k = retrieved[:k]
@@ -25,10 +30,10 @@ def precision_at_k(retrieved: list[str], relevant: set[str], k: int) -> float:
 
 
 def recall_at_k(retrieved: list[str], relevant: set[str], k: int) -> float:
-    """Recall@K：前 K 个结果中召回了多少相关文档。"""
+    """Recall@K：前 K 个结果中召回了多少相关文档（去重计数）。"""
     top_k = retrieved[:k]
-    hits = sum(1 for doc_id in top_k if doc_id in relevant)
-    return hits / len(relevant) if relevant else 0.0
+    hits = len(set(top_k) & relevant)
+    return min(hits / len(relevant), 1.0) if relevant else 0.0
 
 
 def mrr(retrieved: list[str], relevant: set[str]) -> float:
@@ -60,7 +65,7 @@ def evaluate_retrieval(test_data: list[dict], db=None) -> dict:
         db:        数据库会话（可选，用于同步调用检索）
 
     返回:
-        {"precision@5": 0.8, "recall@5": 0.6, "mrr": 0.75, "map": 0.7, "num_queries": 10}
+        {"hit@5": 0.9, "precision@5": 0.8, "recall@5": 0.6, "mrr": 0.75, "map": 0.7, "num_queries": 10}
     """
     k_values = [1, 3, 5, 10]
     results = {
@@ -70,6 +75,7 @@ def evaluate_retrieval(test_data: list[dict], db=None) -> dict:
 
     # 初始化指标
     for k in k_values:
+        results[f"hit@{k}"] = 0.0
         results[f"precision@{k}"] = 0.0
         results[f"recall@{k}"] = 0.0
     results["mrr"] = 0.0
@@ -87,10 +93,13 @@ def evaluate_retrieval(test_data: list[dict], db=None) -> dict:
         query_result = {"query": query, "num_relevant": len(relevant)}
 
         for k in k_values:
+            h = hit_at_k(retrieved, relevant, k)
             p = precision_at_k(retrieved, relevant, k)
             r = recall_at_k(retrieved, relevant, k)
+            results[f"hit@{k}"] += h
             results[f"precision@{k}"] += p
             results[f"recall@{k}"] += r
+            query_result[f"hit@{k}"] = round(h, 4)
             query_result[f"precision@{k}"] = round(p, 4)
             query_result[f"recall@{k}"] = round(r, 4)
 
@@ -104,6 +113,7 @@ def evaluate_retrieval(test_data: list[dict], db=None) -> dict:
     # 取平均
     n = max(1, len(test_data))
     for k in k_values:
+        results[f"hit@{k}"] = round(results[f"hit@{k}"] / n, 4)
         results[f"precision@{k}"] = round(results[f"precision@{k}"] / n, 4)
         results[f"recall@{k}"] = round(results[f"recall@{k}"] / n, 4)
     results["mrr"] = round(results["mrr"] / n, 4)

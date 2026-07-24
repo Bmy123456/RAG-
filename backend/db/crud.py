@@ -678,3 +678,272 @@ def _percentile(sorted_data: list, p: int) -> float:
     if c >= len(sorted_data):
         return float(sorted_data[-1])
     return float(sorted_data[f]) + (k - f) * float(sorted_data[c] - sorted_data[f])
+
+
+# ===========================================================================
+# 新仪表盘查询函数
+# ===========================================================================
+
+def get_retrieval_diagnostics(db: Session, hours: int = 24) -> dict:
+    """检索诊断：分数分布 + 按小时无结果率。"""
+    since = datetime.utcnow() - timedelta(hours=hours)
+    logs = db.query(QueryLog).filter(QueryLog.created_at >= since).all()
+
+    # 分数分布：从 retrieved_chunk_ids 的 reranked_count 推断
+    # 用 retrieval_count 构建散点数据（每次查询的召回数）
+    score_distribution = []
+    for log in logs:
+        score_distribution.append({
+            "query": log.question[:50],
+            "retrieval_count": log.retrieval_count,
+            "reranked_count": log.reranked_count,
+            "latency_ms": log.latency_ms,
+            "created_at": log.created_at.isoformat() if log.created_at else None,
+        })
+
+    # 按小时无结果率
+    empty_by_hour = {}
+    total_by_hour = {}
+    for log in logs:
+        hour_str = log.created_at.strftime("%Y-%m-%d %H:00") if log.created_at else "unknown"
+        total_by_hour[hour_str] = total_by_hour.get(hour_str, 0) + 1
+        if log.retrieval_count == 0:
+            empty_by_hour[hour_str] = empty_by_hour.get(hour_str, 0) + 1
+
+    hourly_empty_rate = []
+    for h in range(hours, 0, -1):
+        t = datetime.utcnow() - timedelta(hours=h)
+        hour_str = t.strftime("%Y-%m-%d %H:00")
+        total = total_by_hour.get(hour_str, 0)
+        empty = empty_by_hour.get(hour_str, 0)
+        hourly_empty_rate.append({
+            "hour": hour_str,
+            "total": total,
+            "empty_count": empty,
+            "empty_rate": round(empty / max(1, total), 4),
+        })
+
+    # 总体无结果率
+    total_queries = len(logs)
+    empty_queries = sum(1 for l in logs if l.retrieval_count == 0)
+
+    return {
+        "total_queries": total_queries,
+        "empty_queries": empty_queries,
+        "empty_rate": round(empty_queries / max(1, total_queries), 4),
+        "score_distribution": score_distribution[-200:],  # 最近 200 条
+        "hourly_empty_rate": hourly_empty_rate,
+    }
+
+
+def get_generation_quality_trend(db: Session, hours: int = 24) -> list[dict]:
+    """生成质量趋势：按小时的忠实度/利用率/幻觉率均值。"""
+    since = datetime.utcnow() - timedelta(hours=hours)
+    logs = db.query(QueryLog).filter(
+        QueryLog.created_at >= since,
+        QueryLog.faithfulness_score.isnot(None),
+    ).all()
+
+    # 按小时聚合
+    by_hour: dict[str, list[QueryLog]] = {}
+    for log in logs:
+        hour_str = log.created_at.strftime("%Y-%m-%d %H:00") if log.created_at else "unknown"
+        by_hour.setdefault(hour_str, []).append(log)
+
+    result = []
+    for h in range(hours, 0, -1):
+        t = datetime.utcnow() - timedelta(hours=h)
+        hour_str = t.strftime("%Y-%m-%d %H:00")
+        group = by_hour.get(hour_str, [])
+        if group:
+            avg_f = round(sum(l.faithfulness_score or 0 for l in group) / len(group), 4)
+            avg_u = round(sum(l.utilization_rate or 0 for l in group) / len(group), 4)
+            avg_h = round(sum(l.hallucination_rate or 0 for l in group) / len(group), 4)
+        else:
+            avg_f, avg_u, avg_h = 0, 0, 0
+        result.append({
+            "hour": hour_str,
+            "faithfulness": avg_f,
+            "utilization": avg_u,
+            "hallucination": avg_h,
+            "count": len(group),
+        })
+    return result
+
+
+def get_token_trend(db: Session, hours: int = 24) -> list[dict]:
+    """按小时 Token 消耗趋势。"""
+    since = datetime.utcnow() - timedelta(hours=hours)
+    rows = (
+        db.query(
+            func.strftime("%Y-%m-%d %H:00", QueryLog.created_at).label("hour"),
+            func.sum(QueryLog.token_total).label("total_tokens"),
+            func.count().label("query_count"),
+        )
+        .filter(QueryLog.created_at >= since)
+        .group_by("hour")
+        .order_by("hour")
+        .all()
+    )
+
+    row_map = {r.hour: r for r in rows}
+    result = []
+    for h in range(hours, 0, -1):
+        t = datetime.utcnow() - timedelta(hours=h)
+        hour_str = t.strftime("%Y-%m-%d %H:00")
+        r = row_map.get(hour_str)
+        result.append({
+            "hour": hour_str,
+            "total_tokens": r.total_tokens if r else 0,
+            "query_count": r.query_count if r else 0,
+        })
+    return result
+
+
+def get_top_expensive_queries(db: Session, limit: int = 10) -> list[dict]:
+    """高频消耗 Query TOP N。"""
+    rows = (
+        db.query(QueryLog)
+        .filter(QueryLog.token_total > 0)
+        .order_by(QueryLog.token_total.desc())
+        .limit(limit)
+        .all()
+    )
+    return [
+        {
+            "question": log.question[:80],
+            "token_total": log.token_total,
+            "model": log.model,
+            "latency_ms": log.latency_ms,
+            "created_at": log.created_at.isoformat() if log.created_at else None,
+        }
+        for log in rows
+    ]
+
+
+def get_dashboard_overview_v2(db: Session) -> dict:
+    """仪表盘概览 V2：增加错误率。"""
+    from backend.middleware.metrics import metrics_store
+    import time as _time
+
+    base = get_dashboard_overview(db)
+
+    # 从 HTTP 指标获取错误率
+    http = metrics_store.get_overview(_time.time() - 86400)
+    base["error_rate"] = http.get("error_5xx_rate", 0.0)
+    base["error_rate_percent"] = round(http.get("error_5xx_rate", 0.0) * 100, 2)
+
+    return base
+
+
+def get_dashboard_alerts_v2(db: Session) -> list[dict]:
+    """基于阈值规则生成告警（V2：P0/P1 级别 + 新规则）。"""
+    from backend.config.settings import DASHBOARD_THRESHOLDS as TH
+    from backend.middleware.metrics import metrics_store
+    import time as _time
+
+    alerts = []
+    now = datetime.utcnow()
+    hour_ago = now - timedelta(hours=1)
+    day_ago = now - timedelta(days=1)
+
+    # P0：错误率 > 1%
+    http = metrics_store.get_overview(_time.time() - 3600)
+    if http["total_requests"] > 0 and http["error_5xx_rate"] > TH["error_rate_warn"]:
+        alerts.append({
+            "level": "critical",
+            "message": f"过去 1h HTTP 5xx 错误率 {http['error_5xx_rate']:.2%}，超过 {TH['error_rate_warn']:.0%} 阈值",
+            "timestamp": now.isoformat(),
+        })
+
+    # P0：忠实度 < 60%
+    recent_faith = db.query(QueryLog).filter(
+        QueryLog.created_at >= day_ago,
+        QueryLog.faithfulness_score.isnot(None),
+    ).all()
+    if recent_faith:
+        avg_faith = sum(l.faithfulness_score for l in recent_faith) / len(recent_faith)
+        if avg_faith < TH["faithfulness_crit"]:
+            alerts.append({
+                "level": "critical",
+                "message": f"过去 24h 平均忠实度 {avg_faith:.1%}，低于 {TH['faithfulness_crit']:.0%} 临界值",
+                "timestamp": now.isoformat(),
+            })
+
+    # P1：忠实度 < 80%
+    if recent_faith:
+        avg_faith = sum(l.faithfulness_score for l in recent_faith) / len(recent_faith)
+        if TH["faithfulness_crit"] <= avg_faith < TH["faithfulness_warn"]:
+            alerts.append({
+                "level": "warning",
+                "message": f"过去 24h 平均忠实度 {avg_faith:.1%}，低于 {TH['faithfulness_warn']:.0%} 预警线",
+                "timestamp": now.isoformat(),
+            })
+
+    # P1：平均延迟 > 10s
+    day_logs = db.query(QueryLog).filter(QueryLog.created_at >= day_ago).all()
+    if day_logs:
+        avg_lat = sum(l.latency_ms for l in day_logs) / len(day_logs)
+        if avg_lat > TH["latency_warn_ms"]:
+            alerts.append({
+                "level": "warning",
+                "message": f"过去 24h 平均延迟 {avg_lat:.0f}ms，超过 {TH['latency_warn_ms']}ms 阈值",
+                "timestamp": now.isoformat(),
+            })
+
+    # P1：点踩率 > 30%
+    day_useful = db.query(Feedback).filter(
+        Feedback.feedback_type == "useful", Feedback.created_at >= day_ago
+    ).count()
+    day_useless = db.query(Feedback).filter(
+        Feedback.feedback_type == "useless", Feedback.created_at >= day_ago
+    ).count()
+    if day_useful + day_useless > 5:
+        dislike_rate = day_useless / (day_useful + day_useless)
+        if dislike_rate > TH["dislike_rate_warn"]:
+            alerts.append({
+                "level": "warning",
+                "message": f"过去 24h 点踩率 {dislike_rate:.0%}，超过 {TH['dislike_rate_warn']:.0%} 阈值",
+                "timestamp": now.isoformat(),
+            })
+
+    # P1：无结果率 > 15%
+    if day_logs:
+        empty_count = sum(1 for l in day_logs if l.retrieval_count == 0)
+        empty_rate = empty_count / len(day_logs)
+        if empty_rate > TH["empty_retrieval_warn"]:
+            alerts.append({
+                "level": "warning",
+                "message": f"过去 24h 召回为空 {empty_count} 次（{empty_rate:.0%}），超过 {TH['empty_retrieval_warn']:.0%} 阈值",
+                "timestamp": now.isoformat(),
+            })
+
+    # P1：Token 日消耗超预算 80%
+    today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    today_tokens = db.query(func.sum(QueryLog.token_total)).filter(
+        QueryLog.created_at >= today_start
+    ).scalar() or 0
+    budget = TH["token_budget_daily"]
+    if today_tokens > budget:
+        alerts.append({
+            "level": "critical",
+            "message": f"今日 Token 消耗 {today_tokens:,} 已超出日预算 {budget:,}",
+            "timestamp": now.isoformat(),
+        })
+    elif today_tokens > budget * TH["token_budget_warn"]:
+        alerts.append({
+            "level": "warning",
+            "message": f"今日 Token 消耗 {today_tokens:,} 已达日预算 {budget:,} 的 {today_tokens/budget:.0%}",
+            "timestamp": now.isoformat(),
+        })
+
+    # P1：待处理反馈积压
+    pending = db.query(Feedback).filter(Feedback.status == "pending").count()
+    if pending > 20:
+        alerts.append({
+            "level": "warning",
+            "message": f"当前有 {pending} 条反馈待处理",
+            "timestamp": now.isoformat(),
+        })
+
+    return alerts
