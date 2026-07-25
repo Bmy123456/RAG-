@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
-import { Layout, Select, Typography, Divider, message, Spin, Empty } from 'antd'
-import { DatabaseOutlined } from '@ant-design/icons'
+import { Layout, Select, Typography, Divider, message, Spin, Empty, Button, Drawer } from 'antd'
+import { DatabaseOutlined, MenuOutlined } from '@ant-design/icons'
 import MessageList from './MessageList'
 import ChatInput from './ChatInput'
 import SessionList from '../../components/SessionList'
@@ -15,7 +15,15 @@ const { Text } = Typography
 export default function ChatPage() {
   const [kbs, setKbs] = useState<KnowledgeBase[]>([])
   const [loadingKbs, setLoadingKbs] = useState(true)
+  const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [isMobile, setIsMobile] = useState(window.innerWidth < 768)
   const abortRef = useRef<AbortController | null>(null)
+
+  useEffect(() => {
+    const handleResize = () => setIsMobile(window.innerWidth < 768)
+    window.addEventListener('resize', handleResize)
+    return () => window.removeEventListener('resize', handleResize)
+  }, [])
 
   const {
     kbId, kbName, sessionId, messages,
@@ -79,65 +87,89 @@ export default function ChatPage() {
     cancelStream()
   }
 
+  const sidebarContent = (
+    <>
+      <div style={{ padding: '16px 16px 8px' }}>
+        <Text strong style={{ fontSize: 13, display: 'block', marginBottom: 8 }}>
+          <DatabaseOutlined /> 知识库
+        </Text>
+        {loadingKbs ? (
+          <Spin size="small" />
+        ) : kbs.length === 0 ? (
+          <Empty
+            image={Empty.PRESENTED_IMAGE_SIMPLE}
+            description="暂无知识库"
+            style={{ margin: 0 }}
+          />
+        ) : (
+          <Select
+            value={kbId}
+            onChange={handleKbChange}
+            style={{ width: '100%' }}
+            placeholder="选择知识库"
+            options={kbs.map((kb) => ({
+              value: kb.id,
+              label: `${kb.name}（${kb.doc_count} 篇）`,
+            }))}
+          />
+        )}
+      </div>
+      <Divider style={{ margin: '8px 0' }} />
+      <div style={{ flex: 1, overflow: 'hidden' }}>
+        <SessionList kbId={kbId} />
+      </div>
+    </>
+  )
+
   return (
     <Layout style={{ height: 'calc(100vh - 56px)' }}>
-      {/* 左侧边栏 */}
-      <Sider
-        width={280}
-        style={{
-          background: '#fafafa',
-          borderRight: '1px solid #f0f0f0',
-          display: 'flex',
-          flexDirection: 'column',
-        }}
-      >
-        {/* 知识库选择 */}
-        <div style={{ padding: '16px 16px 8px' }}>
-          <Text strong style={{ fontSize: 13, display: 'block', marginBottom: 8 }}>
-            <DatabaseOutlined /> 知识库
-          </Text>
-          {loadingKbs ? (
-            <Spin size="small" />
-          ) : kbs.length === 0 ? (
-            <Empty
-              image={Empty.PRESENTED_IMAGE_SIMPLE}
-              description="暂无知识库"
-              style={{ margin: 0 }}
-            />
-          ) : (
-            <Select
-              value={kbId}
-              onChange={handleKbChange}
-              style={{ width: '100%' }}
-              placeholder="选择知识库"
-              options={kbs.map((kb) => ({
-                value: kb.id,
-                label: `${kb.name}（${kb.doc_count} 篇）`,
-              }))}
-            />
-          )}
-        </div>
+      {/* 桌面端：固定左侧边栏 */}
+      {!isMobile && (
+        <Sider
+          width={280}
+          style={{
+            background: '#fafafa',
+            borderRight: '1px solid #f0f0f0',
+            display: 'flex',
+            flexDirection: 'column',
+          }}
+        >
+          {sidebarContent}
+        </Sider>
+      )}
 
-        <Divider style={{ margin: '8px 0' }} />
-
-        {/* 会话列表 */}
-        <div style={{ flex: 1, overflow: 'hidden' }}>
-          <SessionList kbId={kbId} />
-        </div>
-      </Sider>
+      {/* 移动端：Drawer 侧滑面板 */}
+      {isMobile && (
+        <Drawer
+          placement="left"
+          width={280}
+          open={sidebarOpen}
+          onClose={() => setSidebarOpen(false)}
+          title="知识库 & 会话"
+          styles={{ body: { padding: 0 } }}
+        >
+          {sidebarContent}
+        </Drawer>
+      )}
 
       {/* 右侧对话区 */}
       <Content style={{ display: 'flex', flexDirection: 'column', background: '#fff' }}>
         {/* 顶部信息栏 */}
         <div
           style={{
-            padding: '12px 24px',
+            padding: isMobile ? '10px 12px' : '12px 24px',
             borderBottom: '1px solid #f0f0f0',
             background: '#fafafa',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
           }}
         >
+          {isMobile && (
+            <Button type="text" icon={<MenuOutlined />} onClick={() => setSidebarOpen(true)} />
+          )}
           <Text strong>{kbName || '未选择知识库'}</Text>
-          {sessionId && (
+          {sessionId && !isMobile && (
             <Text type="secondary" style={{ marginLeft: 12, fontSize: 12 }}>
               会话: {sessionId.slice(0, 8)}…
             </Text>

@@ -2,6 +2,7 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { ConfigProvider, App as AntApp, theme } from 'antd'
 import zhCN from 'antd/locale/zh_CN'
 import AppLayout from './components/AppLayout'
+import ErrorBoundary from './components/ErrorBoundary'
 import LoginPage from './pages/LoginPage'
 import ChatPage from './pages/Chat'
 import KnowledgeBasePage from './pages/KnowledgeBase'
@@ -31,24 +32,26 @@ export default function App() {
     >
       <AntApp>
         <BrowserRouter>
-          <Routes>
-            <Route path="/login" element={<LoginPage />} />
-            <Route
-              element={
-                <RequireAuth>
-                  <AppLayout />
-                </RequireAuth>
-              }
-            >
-              <Route path="/chat" element={<ChatPage />} />
-              <Route path="/kb" element={<KnowledgeBasePage />} />
-              <Route path="/feedback" element={<FeedbackPage />} />
-              <Route path="/evaluation" element={<EvaluationPage />} />
-              <Route path="/dashboard" element={<DashboardPage />} />
-              <Route path="/vectors" element={<VectorMonitorPage />} />
-            </Route>
-            <Route path="*" element={<Navigate to="/chat" replace />} />
-          </Routes>
+          <ErrorBoundary>
+            <Routes>
+              <Route path="/login" element={<LoginPage />} />
+              <Route
+                element={
+                  <RequireAuth>
+                    <AppLayout />
+                  </RequireAuth>
+                }
+              >
+                <Route path="/chat" element={<ChatPage />} />
+                <Route path="/kb" element={<KnowledgeBasePage />} />
+                <Route path="/feedback" element={<FeedbackPage />} />
+                <Route path="/evaluation" element={<EvaluationPage />} />
+                <Route path="/dashboard" element={<DashboardPage />} />
+                <Route path="/vectors" element={<VectorMonitorPage />} />
+              </Route>
+              <Route path="*" element={<Navigate to="/chat" replace />} />
+            </Routes>
+          </ErrorBoundary>
         </BrowserRouter>
       </AntApp>
     </ConfigProvider>

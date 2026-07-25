@@ -25,6 +25,8 @@ from backend.utils.logger import get_logger
 
 _logger = get_logger(__name__)
 
+import asyncio
+
 # ---------------------------------------------------------------------------
 # 数据类
 # ---------------------------------------------------------------------------
@@ -137,16 +139,23 @@ class MemoryStore(BaseConversationStore):
 # ---------------------------------------------------------------------------
 
 class DatabaseStore(BaseConversationStore):
-    """SQLite 持久化存储。"""
+    """SQLite 持久化存储。
+
+    线程安全：每次操作创建新连接，通过 run_in_executor 在线程池中执行，
+    避免 `check_same_thread=False` 的竞态风险。
+    """
 
     def __init__(self, db_path: str = "data/conversations.db"):
+        self._db_path = db_path
         Path(db_path).parent.mkdir(parents=True, exist_ok=True)
-        self._conn = sqlite3.connect(db_path, check_same_thread=False)
-        self._conn.row_factory = sqlite3.Row
-        self._init_tables()
+        # 初始化表（同步，构造函数在同步上下文中调用）
+        conn = sqlite3.connect(db_path)
+        conn.row_factory = sqlite3.Row
+        self._init_tables_sync(conn)
+        conn.close()
 
-    def _init_tables(self):
-        self._conn.executescript("""
+    def _init_tables_sync(self, conn: sqlite3.Connection):
+        conn.executescript("""
             CREATE TABLE IF NOT EXISTS sessions (
                 session_id TEXT PRIMARY KEY,
                 kb_id INTEGER NOT NULL,
@@ -165,49 +174,89 @@ class DatabaseStore(BaseConversationStore):
             );
             CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id);
         """)
-        self._conn.commit()
+        conn.commit()
+
+    def _get_conn(self) -> sqlite3.Connection:
+        """创建新连接（每次调用创建独立连接，线程安全）。"""
+        conn = sqlite3.connect(self._db_path)
+        conn.row_factory = sqlite3.Row
+        return conn
 
     async def create_session(self, kb_id: int, user_id: int = 0) -> ConversationSession:
         now = datetime.utcnow().isoformat()
         session_id = str(uuid.uuid4())
-        self._conn.execute(
-            "INSERT INTO sessions (session_id, kb_id, user_id, created_at, updated_at) VALUES (?,?,?,?,?)",
-            (session_id, kb_id, user_id, now, now),
-        )
-        self._conn.commit()
-        return ConversationSession(session_id=session_id, kb_id=kb_id, user_id=user_id, created_at=now, updated_at=now)
+
+        def _do():
+            conn = self._get_conn()
+            try:
+                conn.execute(
+                    "INSERT INTO sessions (session_id, kb_id, user_id, created_at, updated_at) VALUES (?,?,?,?,?)",
+                    (session_id, kb_id, user_id, now, now),
+                )
+                conn.commit()
+            finally:
+                conn.close()
+            return ConversationSession(session_id=session_id, kb_id=kb_id, user_id=user_id, created_at=now, updated_at=now)
+
+        return await asyncio.get_event_loop().run_in_executor(None, _do)
 
     async def get_session(self, session_id: str) -> ConversationSession | None:
-        row = self._conn.execute(
-            "SELECT * FROM sessions WHERE session_id=?", (session_id,)
-        ).fetchone()
-        if not row:
-            return None
-        messages = await self.get_history(session_id)
-        return ConversationSession(
-            session_id=row["session_id"],
-            kb_id=row["kb_id"],
-            user_id=row["user_id"] if "user_id" in row.keys() else 0,
-            messages=messages,
-            created_at=row["created_at"],
-            updated_at=row["updated_at"],
-        )
+        def _do():
+            conn = self._get_conn()
+            try:
+                row = conn.execute(
+                    "SELECT * FROM sessions WHERE session_id=?", (session_id,)
+                ).fetchone()
+                if not row:
+                    return None
+                msgs = self._get_history_sync(conn, session_id)
+            finally:
+                conn.close()
+            return ConversationSession(
+                session_id=row["session_id"],
+                kb_id=row["kb_id"],
+                user_id=row["user_id"] if "user_id" in row.keys() else 0,
+                messages=msgs,
+                created_at=row["created_at"],
+                updated_at=row["updated_at"],
+            )
+
+        return await asyncio.get_event_loop().run_in_executor(None, _do)
 
     async def add_message(self, session_id: str, message: Message) -> None:
         if not message.timestamp:
             message.timestamp = datetime.utcnow().isoformat()
-        self._conn.execute(
-            "INSERT INTO messages (session_id, role, content, timestamp, metadata) VALUES (?,?,?,?,?)",
-            (session_id, message.role, message.content, message.timestamp, json.dumps(message.metadata, ensure_ascii=False)),
-        )
-        self._conn.execute(
-            "UPDATE sessions SET updated_at=? WHERE session_id=?",
-            (message.timestamp, session_id),
-        )
-        self._conn.commit()
+
+        def _do():
+            conn = self._get_conn()
+            try:
+                conn.execute(
+                    "INSERT INTO messages (session_id, role, content, timestamp, metadata) VALUES (?,?,?,?,?)",
+                    (session_id, message.role, message.content, message.timestamp,
+                     json.dumps(message.metadata, ensure_ascii=False)),
+                )
+                conn.execute(
+                    "UPDATE sessions SET updated_at=? WHERE session_id=?",
+                    (message.timestamp, session_id),
+                )
+                conn.commit()
+            finally:
+                conn.close()
+
+        await asyncio.get_event_loop().run_in_executor(None, _do)
 
     async def get_history(self, session_id: str) -> list[Message]:
-        rows = self._conn.execute(
+        def _do():
+            conn = self._get_conn()
+            try:
+                return self._get_history_sync(conn, session_id)
+            finally:
+                conn.close()
+
+        return await asyncio.get_event_loop().run_in_executor(None, _do)
+
+    def _get_history_sync(self, conn: sqlite3.Connection, session_id: str) -> list[Message]:
+        rows = conn.execute(
             "SELECT * FROM messages WHERE session_id=? ORDER BY id ASC", (session_id,)
         ).fetchall()
         return [
@@ -221,42 +270,56 @@ class DatabaseStore(BaseConversationStore):
         ]
 
     async def delete_session(self, session_id: str) -> bool:
-        cursor = self._conn.execute("DELETE FROM sessions WHERE session_id=?", (session_id,))
-        self._conn.execute("DELETE FROM messages WHERE session_id=?", (session_id,))
-        self._conn.commit()
-        return cursor.rowcount > 0
+        def _do():
+            conn = self._get_conn()
+            try:
+                cursor = conn.execute("DELETE FROM sessions WHERE session_id=?", (session_id,))
+                conn.execute("DELETE FROM messages WHERE session_id=?", (session_id,))
+                conn.commit()
+                return cursor.rowcount > 0
+            finally:
+                conn.close()
+
+        return await asyncio.get_event_loop().run_in_executor(None, _do)
 
     async def list_sessions(self, kb_id: int | None = None, user_id: int | None = None) -> list[ConversationSession]:
-        conditions = []
-        params = []
-        if kb_id is not None:
-            conditions.append("kb_id=?")
-            params.append(kb_id)
-        if user_id is not None:
-            conditions.append("user_id=?")
-            params.append(user_id)
+        def _do():
+            conn = self._get_conn()
+            try:
+                conditions = []
+                params = []
+                if kb_id is not None:
+                    conditions.append("kb_id=?")
+                    params.append(kb_id)
+                if user_id is not None:
+                    conditions.append("user_id=?")
+                    params.append(user_id)
 
-        if conditions:
-            rows = self._conn.execute(
-                f"SELECT * FROM sessions WHERE {' AND '.join(conditions)} ORDER BY updated_at DESC", params
-            ).fetchall()
-        else:
-            rows = self._conn.execute(
-                "SELECT * FROM sessions ORDER BY updated_at DESC"
-            ).fetchall()
+                if conditions:
+                    rows = conn.execute(
+                        f"SELECT * FROM sessions WHERE {' AND '.join(conditions)} ORDER BY updated_at DESC", params
+                    ).fetchall()
+                else:
+                    rows = conn.execute(
+                        "SELECT * FROM sessions ORDER BY updated_at DESC"
+                    ).fetchall()
 
-        sessions = []
-        for row in rows:
-            messages = await self.get_history(row["session_id"])
-            sessions.append(ConversationSession(
-                session_id=row["session_id"],
-                kb_id=row["kb_id"],
-                user_id=row["user_id"] if "user_id" in row.keys() else 0,
-                messages=messages,
-                created_at=row["created_at"],
-                updated_at=row["updated_at"],
-            ))
-        return sessions
+                sessions = []
+                for row in rows:
+                    messages = self._get_history_sync(conn, row["session_id"])
+                    sessions.append(ConversationSession(
+                        session_id=row["session_id"],
+                        kb_id=row["kb_id"],
+                        user_id=row["user_id"] if "user_id" in row.keys() else 0,
+                        messages=messages,
+                        created_at=row["created_at"],
+                        updated_at=row["updated_at"],
+                    ))
+                return sessions
+            finally:
+                conn.close()
+
+        return await asyncio.get_event_loop().run_in_executor(None, _do)
 
 
 # ===========================================================================

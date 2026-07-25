@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { Outlet, useNavigate, useLocation } from 'react-router-dom'
-import { Layout, Menu, Button, Typography, Avatar, Dropdown, theme } from 'antd'
+import { Layout, Menu, Button, Typography, Avatar, Dropdown, theme, Drawer } from 'antd'
 import {
   MessageOutlined,
   DatabaseOutlined,
@@ -12,6 +12,7 @@ import {
   UserOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
+  MenuOutlined,
 } from '@ant-design/icons'
 import { useAuthStore } from '../stores/authStore'
 
@@ -20,12 +21,20 @@ const { Text } = Typography
 
 export default function AppLayout() {
   const [collapsed, setCollapsed] = useState(false)
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const [isMobile, setIsMobile] = useState(window.innerWidth < 768)
   const navigate = useNavigate()
   const location = useLocation()
   const { username, userRole, logout } = useAuthStore()
   const { token } = theme.useToken()
 
   const isAdmin = userRole === 'admin'
+
+  useEffect(() => {
+    const handleResize = () => setIsMobile(window.innerWidth < 768)
+    window.addEventListener('resize', handleResize)
+    return () => window.removeEventListener('resize', handleResize)
+  }, [])
 
   const menuItems = [
     { key: '/chat', icon: <MessageOutlined />, label: '对话' },
@@ -67,81 +76,111 @@ export default function AppLayout() {
     },
   }
 
+  const renderMenu = () => (
+    <Menu
+      mode="inline"
+      selectedKeys={[selectedKey]}
+      items={menuItems}
+      onClick={({ key }) => {
+        navigate(key)
+        setMobileMenuOpen(false)
+      }}
+      style={{ borderRight: 0, marginTop: 4 }}
+    />
+  )
+
   return (
     <Layout style={{ minHeight: '100vh' }}>
-      <Sider
-        collapsible
-        collapsed={collapsed}
-        onCollapse={setCollapsed}
-        trigger={null}
-        width={220}
-        style={{
-          background: token.colorBgContainer,
-          borderRight: `1px solid ${token.colorBorderSecondary}`,
-        }}
-      >
-        <div
+      {/* 桌面端：固定侧边栏 */}
+      {!isMobile && (
+        <Sider
+          collapsible
+          collapsed={collapsed}
+          onCollapse={setCollapsed}
+          trigger={null}
+          width={220}
           style={{
-            height: 56,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: collapsed ? 'center' : 'flex-start',
-            padding: collapsed ? 0 : '0 20px',
-            borderBottom: `1px solid ${token.colorBorderSecondary}`,
+            background: token.colorBgContainer,
+            borderRight: `1px solid ${token.colorBorderSecondary}`,
           }}
         >
-          {collapsed ? (
-            <Text strong style={{ fontSize: 18 }}>
-              R
-            </Text>
-          ) : (
-            <Text strong style={{ fontSize: 16 }}>
-              RAG 智能问答
-            </Text>
-          )}
-        </div>
+          <div
+            style={{
+              height: 56,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: collapsed ? 'center' : 'flex-start',
+              padding: collapsed ? 0 : '0 20px',
+              borderBottom: `1px solid ${token.colorBorderSecondary}`,
+            }}
+          >
+            {collapsed ? (
+              <Text strong style={{ fontSize: 18 }}>R</Text>
+            ) : (
+              <Text strong style={{ fontSize: 16 }}>RAG 智能问答</Text>
+            )}
+          </div>
+          {renderMenu()}
+        </Sider>
+      )}
 
-        <Menu
-          mode="inline"
-          selectedKeys={[selectedKey]}
-          items={menuItems}
-          onClick={({ key }) => navigate(key)}
-          style={{ borderRight: 0, marginTop: 4 }}
-        />
-      </Sider>
+      {/* 移动端：Drawer 侧滑菜单 */}
+      {isMobile && (
+        <Drawer
+          placement="left"
+          width={220}
+          open={mobileMenuOpen}
+          onClose={() => setMobileMenuOpen(false)}
+          styles={{ body: { padding: 0 } }}
+          title="RAG 智能问答"
+        >
+          {renderMenu()}
+        </Drawer>
+      )}
 
       <Layout>
         <Header
           style={{
             background: token.colorBgContainer,
             borderBottom: `1px solid ${token.colorBorderSecondary}`,
-            padding: '0 24px',
+            padding: isMobile ? '0 12px' : '0 24px',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
             height: 56,
           }}
         >
-          <Button
-            type="text"
-            icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
-            onClick={() => setCollapsed(!collapsed)}
-          />
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            {isMobile ? (
+              <Button
+                type="text"
+                icon={<MenuOutlined />}
+                onClick={() => setMobileMenuOpen(true)}
+              />
+            ) : (
+              <Button
+                type="text"
+                icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
+                onClick={() => setCollapsed(!collapsed)}
+              />
+            )}
+            {isMobile && (
+              <Text strong style={{ fontSize: 15 }}>RAG 智能问答</Text>
+            )}
+          </div>
 
           <Dropdown menu={userMenu} placement="bottomRight">
             <div style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8 }}>
               <Avatar size="small" icon={<UserOutlined />} />
-              <Text>{username}</Text>
-              {isAdmin && (
-                <Text type="secondary" style={{ fontSize: 12 }}>
-                  管理员
-                </Text>
+              {!isMobile && <Text>{username}</Text>}
+              {isAdmin && !isMobile && (
+                <Text type="secondary" style={{ fontSize: 12 }}>管理员</Text>
               )}
             </div>
           </Dropdown>
         </Header>
 
-        <Content style={{ overflow: 'auto' }}>
+        <Content style={{ overflow: 'auto', padding: isMobile ? 8 : 0 }}>
           <Outlet />
         </Content>
       </Layout>

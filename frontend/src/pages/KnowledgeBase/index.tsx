@@ -18,6 +18,7 @@ const { Title, Text } = Typography
 const { Dragger } = Upload
 
 export default function KnowledgeBasePage() {
+  const [isMobile, setIsMobile] = useState(window.innerWidth < 768)
   const [kbs, setKbs] = useState<KnowledgeBase[]>([])
   const [loading, setLoading] = useState(true)
   const [selectedKb, setSelectedKb] = useState<KnowledgeBase | null>(null)
@@ -53,6 +54,9 @@ export default function KnowledgeBasePage() {
 
   useEffect(() => {
     loadKbs()
+    const handleResize = () => setIsMobile(window.innerWidth < 768)
+    window.addEventListener('resize', handleResize)
+    return () => window.removeEventListener('resize', handleResize)
   }, [])
 
   useEffect(() => {
@@ -197,9 +201,12 @@ export default function KnowledgeBasePage() {
   ]
 
   return (
-    <div style={{ padding: 24 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 16 }}>
-        <Title level={4} style={{ margin: 0 }}>
+    <div style={{ padding: isMobile ? 8 : 24 }}>
+      <div style={{
+        display: 'flex', justifyContent: 'space-between',
+        marginBottom: 16, flexWrap: 'wrap', gap: 8,
+      }}>
+        <Title level={isMobile ? 5 : 4} style={{ margin: 0 }}>
           <DatabaseOutlined /> 知识库管理
         </Title>
         <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>
@@ -207,9 +214,9 @@ export default function KnowledgeBasePage() {
         </Button>
       </div>
 
-      <div style={{ display: 'flex', gap: 16 }}>
+      <div style={{ display: 'flex', gap: 16, flexDirection: isMobile ? 'column' : 'row' }}>
         {/* 知识库列表 */}
-        <Card style={{ width: 360, flexShrink: 0 }} size="small" title="知识库列表">
+        <Card style={{ width: isMobile ? '100%' : 360, flexShrink: 0 }} size="small" title="知识库列表">
           <Table
             dataSource={kbs}
             columns={kbColumns}
