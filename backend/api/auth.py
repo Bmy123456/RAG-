@@ -4,12 +4,14 @@
 Token 策略：
 - Access Token: 30 分钟有效
 - Refresh Token: 7 天有效
-- 登出时 token 加入内存黑名单
+- 登出时 token 加入数据库持久化黑名单（支持 Token Rotation 和 Refresh Token 撤销）
 """
 
 from __future__ import annotations
 
 import re
+import time
+import uuid
 from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -21,6 +23,7 @@ from sqlalchemy.orm import Session
 from backend.config.settings import AUTH_CONFIG
 from backend.db.session import get_db
 from backend.models.user import User
+from backend.models.token_blacklist import TokenBlacklist
 
 
 # ---------------------------------------------------------------------------
@@ -30,8 +33,64 @@ from backend.models.user import User
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 security = HTTPBearer(auto_error=False)
 
-# Token 黑名单（登出后失效，进程内内存，重启清空）
-_token_blacklist: set[str] = set()
+# ---------------------------------------------------------------------------
+# Token 黑名单持久化操作（替代原内存 set）
+# ---------------------------------------------------------------------------
+
+_last_cleanup_time: float = 0.0
+
+
+def _cleanup_expired_tokens(db: Session) -> int:
+    """删除已过期的黑名单记录。返回删除行数。"""
+    now = datetime.utcnow()
+    deleted = db.query(TokenBlacklist).filter(
+        TokenBlacklist.expires_at < now
+    ).delete()
+    if deleted:
+        db.commit()
+    return deleted
+
+
+def _is_token_revoked(db: Session, jti: str | None) -> bool:
+    """检查 token 是否已被撤销。
+
+    - 如果 jti 为 None（旧 token 无 jti 字段），跳过检查，返回 False。
+    - 周期性地清理过期记录（节流：默认每 300 秒最多一次）。
+    """
+    if jti is None:
+        return False
+
+    global _last_cleanup_time
+    now_ts = time.time()
+    cleanup_interval = AUTH_CONFIG.get("token_blacklist_cleanup_seconds", 300)
+    if now_ts - _last_cleanup_time > cleanup_interval:
+        _cleanup_expired_tokens(db)
+        _last_cleanup_time = now_ts
+
+    return db.query(TokenBlacklist).filter(
+        TokenBlacklist.jti == jti
+    ).first() is not None
+
+
+def _revoke_token(
+    db: Session,
+    jti: str,
+    user_id: int,
+    token_type: str,
+    expires_at: datetime,
+) -> None:
+    """将 token 加入黑名单。会同时清理过期记录。"""
+    now = datetime.utcnow()
+    db.query(TokenBlacklist).filter(TokenBlacklist.expires_at < now).delete()
+
+    entry = TokenBlacklist(
+        jti=jti,
+        user_id=user_id,
+        token_type=token_type,
+        expires_at=expires_at,
+    )
+    db.add(entry)
+    db.commit()
 
 
 def _hash_password(password: str) -> str:
@@ -57,12 +116,15 @@ def _check_password_strength(password: str) -> str | None:
 
 def _create_access_token(user_id: int, username: str, role: str) -> str:
     from jose import jwt
-    expire = datetime.utcnow() + timedelta(minutes=AUTH_CONFIG["access_token_expire_minutes"])
+    now = datetime.utcnow()
+    expire = now + timedelta(minutes=AUTH_CONFIG["access_token_expire_minutes"])
     payload = {
         "sub": str(user_id),
         "username": username,
         "role": role,
         "type": "access",
+        "jti": uuid.uuid4().hex,
+        "iat": now,
         "exp": expire,
     }
     return jwt.encode(payload, AUTH_CONFIG["secret_key"], algorithm=AUTH_CONFIG["algorithm"])
@@ -70,24 +132,36 @@ def _create_access_token(user_id: int, username: str, role: str) -> str:
 
 def _create_refresh_token(user_id: int, username: str) -> str:
     from jose import jwt
-    expire = datetime.utcnow() + timedelta(days=AUTH_CONFIG["refresh_token_expire_days"])
+    now = datetime.utcnow()
+    expire = now + timedelta(days=AUTH_CONFIG["refresh_token_expire_days"])
     payload = {
         "sub": str(user_id),
         "username": username,
         "type": "refresh",
+        "jti": uuid.uuid4().hex,
+        "iat": now,
         "exp": expire,
     }
     return jwt.encode(payload, AUTH_CONFIG["secret_key"], algorithm=AUTH_CONFIG["algorithm"])
 
 
-def _decode_token(token: str) -> dict:
+def _decode_token(token: str, db: Session) -> dict:
+    """解码 JWT 并检查是否已被撤销。
+
+    先解码以获取 jti，再查询数据库黑名单。
+    旧 token（无 jti 字段）跳过黑名单检查，自然过期后失效。
+    """
     from jose import jwt, JWTError
-    if token in _token_blacklist:
-        raise HTTPException(status_code=401, detail="Token 已失效")
     try:
-        return jwt.decode(token, AUTH_CONFIG["secret_key"], algorithms=[AUTH_CONFIG["algorithm"]])
+        payload = jwt.decode(token, AUTH_CONFIG["secret_key"], algorithms=[AUTH_CONFIG["algorithm"]])
     except JWTError:
         raise HTTPException(status_code=401, detail="无效的认证凭据")
+
+    jti = payload.get("jti")
+    if _is_token_revoked(db, jti):
+        raise HTTPException(status_code=401, detail="Token 已失效")
+
+    return payload
 
 
 # ---------------------------------------------------------------------------
@@ -115,6 +189,10 @@ class RefreshRequest(BaseModel):
     refresh_token: str
 
 
+class LogoutRequest(BaseModel):
+    refresh_token: str | None = None  # 可选：同时撤销 Refresh Token
+
+
 class UserUpdateRole(BaseModel):
     role: str  # user / admin
 
@@ -130,7 +208,7 @@ async def get_current_user(
     """可选认证：返回当前用户或 None（未登录）。"""
     if credentials is None:
         return None
-    payload = _decode_token(credentials.credentials)
+    payload = _decode_token(credentials.credentials, db)
     if payload.get("type") != "access":
         return None
     user_id = int(payload.get("sub", 0))
@@ -225,8 +303,11 @@ def login(data: LoginRequest, db: Session = Depends(get_db)):
 
 @router.post("/refresh", response_model=TokenResponse)
 def refresh_token(data: RefreshRequest, db: Session = Depends(get_db)):
-    """用 Refresh Token 换取新的 Access Token。"""
-    payload = _decode_token(data.refresh_token)
+    """用 Refresh Token 换取新的 Access Token（Token Rotation）。
+
+    刷新时旧的 Refresh Token 会被撤销，同时发放新的 Access Token 和 Refresh Token。
+    """
+    payload = _decode_token(data.refresh_token, db)
     if payload.get("type") != "refresh":
         raise HTTPException(status_code=400, detail="需要 Refresh Token")
 
@@ -235,6 +316,16 @@ def refresh_token(data: RefreshRequest, db: Session = Depends(get_db)):
     if not user:
         raise HTTPException(status_code=401, detail="用户不存在或已禁用")
 
+    # 撤销旧的 Refresh Token（Token Rotation）
+    old_jti = payload.get("jti")
+    old_exp = payload.get("exp")
+    if old_jti and old_exp:
+        try:
+            expire_dt = datetime.utcfromtimestamp(old_exp)
+            _revoke_token(db, old_jti, user.id, "refresh", expire_dt)
+        except Exception:
+            pass  # 可能已被撤销，忽略
+
     return TokenResponse(
         access_token=_create_access_token(user.id, user.username, user.role),
         refresh_token=_create_refresh_token(user.id, user.username),
@@ -242,13 +333,46 @@ def refresh_token(data: RefreshRequest, db: Session = Depends(get_db)):
 
 
 @router.post("/logout")
-async def logout(
+def logout(
+    data: LogoutRequest | None = None,
     credentials: HTTPAuthorizationCredentials = Depends(security),
     user: User = Depends(require_user),
+    db: Session = Depends(get_db),
 ):
-    """登出：将当前 Access Token 加入黑名单。"""
+    """登出：撤销当前 Access Token，如提供 Refresh Token 则一并撤销。"""
     if credentials:
-        _token_blacklist.add(credentials.credentials)
+        # 直接解码 Access Token（不走 _decode_token，避免重复黑名单检查）
+        from jose import jwt as jose_jwt
+        try:
+            payload = jose_jwt.decode(
+                credentials.credentials,
+                AUTH_CONFIG["secret_key"],
+                algorithms=[AUTH_CONFIG["algorithm"]],
+            )
+            jti = payload.get("jti")
+            exp = payload.get("exp")
+            if jti and exp and not _is_token_revoked(db, jti):
+                expire_dt = datetime.utcfromtimestamp(exp)
+                _revoke_token(db, jti, user.id, "access", expire_dt)
+        except Exception:
+            pass  # Token 无效或已被撤销，忽略
+
+    # 同时撤销 Refresh Token（如果提供）
+    if data and data.refresh_token:
+        try:
+            refresh_payload = jose_jwt.decode(
+                data.refresh_token,
+                AUTH_CONFIG["secret_key"],
+                algorithms=[AUTH_CONFIG["algorithm"]],
+            )
+            refresh_jti = refresh_payload.get("jti")
+            refresh_exp = refresh_payload.get("exp")
+            if refresh_jti and refresh_exp and not _is_token_revoked(db, refresh_jti):
+                expire_dt = datetime.utcfromtimestamp(refresh_exp)
+                _revoke_token(db, refresh_jti, user.id, "refresh", expire_dt)
+        except Exception:
+            pass  # Refresh Token 无效或已过期，忽略
+
     return {"ok": True, "message": "已登出"}
 
 

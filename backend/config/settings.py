@@ -257,6 +257,9 @@ class AuthConfig(_CompatBaseModel):
     algorithm: str = "HS256"
     access_token_expire_minutes: int = Field(default_factory=lambda: int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "30")))
     refresh_token_expire_days: int = Field(default_factory=lambda: int(os.getenv("REFRESH_TOKEN_EXPIRE_DAYS", "7")))
+    token_blacklist_cleanup_seconds: int = Field(
+        default_factory=lambda: int(os.getenv("TOKEN_BLACKLIST_CLEANUP_SECONDS", "300"))
+    )
 
 
 AUTH_CONFIG = AuthConfig()

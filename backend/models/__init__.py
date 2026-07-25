@@ -3,5 +3,9 @@ from backend.models.user import Base, User
 from backend.models.document import KnowledgeBase, Document
 from backend.models.feedback import Feedback, QueryLog
 from backend.models.bm25 import BM25Persist
+from backend.models.token_blacklist import TokenBlacklist
 
-__all__ = ["Base", "User", "KnowledgeBase", "Document", "Feedback", "QueryLog", "BM25Persist"]
+__all__ = [
+    "Base", "User", "KnowledgeBase", "Document",
+    "Feedback", "QueryLog", "BM25Persist", "TokenBlacklist",
+]
