@@ -284,5 +284,5 @@ def get_alerting_engine() -> AlertingEngine:
     global _alerting_engine
     if _alerting_engine is None:
         from backend.config.settings import ALERTING_CONFIG
-        _alerting_engine = AlertingEngine(AlertConfig(**ALERTING_CONFIG))
+        _alerting_engine = AlertingEngine(AlertConfig(**ALERTING_CONFIG.dict()))
     return _alerting_engine

@@ -77,10 +77,11 @@ for fname in ("retrieval_test.json", "generation_test.json"):
 # 数据库
 # ---------------------------------------------------------------------------
 
-_default_db_url = f"sqlite:///{DATA_DIR / 'rag.db'}"
-DATABASE_CONFIG = {
-    "url": os.getenv("DATABASE_URL", "") or _default_db_url,
-}
+class DatabaseConfig(_CompatBaseModel):
+    url: str = Field(default_factory=lambda: os.getenv("DATABASE_URL", "") or f"sqlite:///{DATA_DIR / 'rag.db'}")
+
+
+DATABASE_CONFIG = DatabaseConfig()
 
 
 # ---------------------------------------------------------------------------
@@ -320,33 +321,37 @@ DASHBOARD_THRESHOLDS = DashboardThresholds()
 # Langfuse 监控配置
 # ---------------------------------------------------------------------------
 
-LANGFUSE_CONFIG = {
-    "enabled": os.getenv("LANGFUSE_ENABLED", "true").lower() == "true",
-    "mode": os.getenv("LANGFUSE_MODE", "local"),  # "local" / "langfuse"
-    "public_key": os.getenv("LANGFUSE_PUBLIC_KEY", ""),
-    "secret_key": os.getenv("LANGFUSE_SECRET_KEY", ""),
-    "host": os.getenv("LANGFUSE_HOST", "https://cloud.langfuse.com"),
-    "db_path": str(DATA_DIR / "langfuse_traces.db"),
-}
+class LangfuseConfig(_CompatBaseModel):
+    enabled: bool = Field(default_factory=lambda: os.getenv("LANGFUSE_ENABLED", "true").lower() == "true")
+    mode: str = Field(default_factory=lambda: os.getenv("LANGFUSE_MODE", "local"))  # "local" / "langfuse"
+    public_key: str = Field(default_factory=lambda: os.getenv("LANGFUSE_PUBLIC_KEY", ""))
+    secret_key: str = Field(default_factory=lambda: os.getenv("LANGFUSE_SECRET_KEY", ""))
+    host: str = Field(default_factory=lambda: os.getenv("LANGFUSE_HOST", "https://cloud.langfuse.com"))
+    db_path: str = Field(default_factory=lambda: str(DATA_DIR / "langfuse_traces.db"))
+
+
+LANGFUSE_CONFIG = LangfuseConfig()
 
 
 # ---------------------------------------------------------------------------
 # 告警配置
 # ---------------------------------------------------------------------------
 
-ALERTING_CONFIG = {
+class AlertingConfig(_CompatBaseModel):
     # P0: Faithfulness
-    "p0_faithfulness_threshold": float(os.getenv("ALERT_P0_FAITHFULNESS", "0.6")),
-    "p0_consecutive_count": int(os.getenv("ALERT_P0_CONSECUTIVE", "3")),
+    p0_faithfulness_threshold: float = Field(default_factory=lambda: float(os.getenv("ALERT_P0_FAITHFULNESS", "0.6")))
+    p0_consecutive_count: int = Field(default_factory=lambda: int(os.getenv("ALERT_P0_CONSECUTIVE", "3")))
     # P1: Context Recall
-    "p1_context_recall_threshold": float(os.getenv("ALERT_P1_RECALL", "0.5")),
+    p1_context_recall_threshold: float = Field(default_factory=lambda: float(os.getenv("ALERT_P1_RECALL", "0.5")))
     # P2: Latency
-    "p2_latency_p99_ms": float(os.getenv("ALERT_P2_LATENCY_MS", "5000")),
+    p2_latency_p99_ms: float = Field(default_factory=lambda: float(os.getenv("ALERT_P2_LATENCY_MS", "5000")))
     # P3: Token Budget
-    "p3_daily_budget": int(os.getenv("ALERT_P3_DAILY_BUDGET", "500000")),
-    "p3_warn_ratio": float(os.getenv("ALERT_P3_WARN_RATIO", "0.80")),
+    p3_daily_budget: int = Field(default_factory=lambda: int(os.getenv("ALERT_P3_DAILY_BUDGET", "500000")))
+    p3_warn_ratio: float = Field(default_factory=lambda: float(os.getenv("ALERT_P3_WARN_RATIO", "0.80")))
     # 额外
-    "error_rate_threshold": float(os.getenv("ALERT_ERROR_RATE", "0.05")),
-    "empty_retrieval_threshold": float(os.getenv("ALERT_EMPTY_RETRIEVAL", "0.15")),
-    "dislike_rate_threshold": float(os.getenv("ALERT_DISLIKE_RATE", "0.30")),
-}
+    error_rate_threshold: float = Field(default_factory=lambda: float(os.getenv("ALERT_ERROR_RATE", "0.05")))
+    empty_retrieval_threshold: float = Field(default_factory=lambda: float(os.getenv("ALERT_EMPTY_RETRIEVAL", "0.15")))
+    dislike_rate_threshold: float = Field(default_factory=lambda: float(os.getenv("ALERT_DISLIKE_RATE", "0.30")))
+
+
+ALERTING_CONFIG = AlertingConfig()
