@@ -60,3 +60,7 @@ datasets
 
 # 评估
 ragas
+
+# 测试
+pytest>=8.0
+httpx
