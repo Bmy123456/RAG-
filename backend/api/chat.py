@@ -167,48 +167,9 @@ async def chat(
         # 非流式：执行完整图
         result_state = await rag_graph.ainvoke(initial_state)
 
-        # 结束 Trace + 性能监控
-        if trace_id:
-            try:
-                from backend.monitoring.langfuse_tracer import get_tracer
-                tracer = get_tracer()
-                tracer.end_trace(
-                    trace_id=trace_id,
-                    answer=result_state.get("answer", ""),
-                    model=result_state.get("model", ""),
-                    total_tokens=result_state.get("token_usage", {}).get("total", 0),
-                )
-
-                # 告警检查
-                from backend.monitoring.alerting import get_alerting_engine
-                engine = get_alerting_engine()
-                engine.check_faithfulness(result_state.get("faithfulness_score", 1.0) or 1.0)
-                engine.check_token_budget(result_state.get("token_usage", {}).get("total", 0))
-            except Exception as e:
-                _logger.debug("告警检查失败: %s", e)
-
-        # 性能指标记录
-        try:
-            from backend.monitoring.perf_monitor import get_perf_monitor
-            pm = get_perf_monitor()
-            pm.record_latency(
-                retrieval_ms=result_state.get("retrieval_ms", 0),
-                rerank_ms=result_state.get("rerank_ms", 0),
-                generation_ms=result_state.get("generation_ms", 0),
-                user_id=user.id,
-                kb_id=data.kb_id,
-            )
-            token_usage = result_state.get("token_usage", {})
-            if token_usage.get("total", 0) > 0:
-                pm.record_cost(
-                    model=result_state.get("model", ""),
-                    prompt_tokens=token_usage.get("prompt", 0),
-                    completion_tokens=token_usage.get("completion", 0),
-                    user_id=user.id,
-                    kb_id=data.kb_id,
-                )
-        except Exception as e:
-            _logger.debug("性能指标记录失败: %s", e)
+        # 记录监控指标（Trace / 告警 / 性能）
+        from backend.core.rag_graph import _record_monitoring_metrics
+        _record_monitoring_metrics(result_state, user.id, data.kb_id, trace_id)
 
         return ChatResponse(
             session_id=session_id,

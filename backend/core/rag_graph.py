@@ -462,6 +462,62 @@ def build_rag_graph(components: dict) -> Any:
 
 
 # ---------------------------------------------------------------------------
+# 监控指标记录（流式和非流式路径共享）
+# ---------------------------------------------------------------------------
+
+def _record_monitoring_metrics(state: dict[str, Any], user_id: int,
+                                kb_id: int | None, trace_id: str | None) -> None:
+    """记录 Trace 结束、告警检查、性能指标。流式/非流式路径共用。"""
+    token_usage = state.get("token_usage", {})
+    total_tokens = token_usage.get("total", 0)
+
+    # 结束 Langfuse Trace
+    if trace_id:
+        try:
+            from backend.monitoring.langfuse_tracer import get_tracer
+            tracer = get_tracer()
+            tracer.end_trace(
+                trace_id=trace_id,
+                answer=state.get("answer", ""),
+                model=state.get("model", ""),
+                total_tokens=total_tokens,
+            )
+        except Exception as e:
+            _logger.debug("Trace 结束记录失败: %s", e)
+
+    # 告警检查
+    try:
+        from backend.monitoring.alerting import get_alerting_engine
+        engine = get_alerting_engine()
+        engine.check_faithfulness(state.get("faithfulness_score", 1.0) or 1.0)
+        engine.check_token_budget(total_tokens)
+    except Exception as e:
+        _logger.debug("告警检查失败: %s", e)
+
+    # 性能指标记录
+    try:
+        from backend.monitoring.perf_monitor import get_perf_monitor
+        pm = get_perf_monitor()
+        pm.record_latency(
+            retrieval_ms=state.get("retrieval_ms", 0),
+            rerank_ms=state.get("rerank_ms", 0),
+            generation_ms=state.get("generation_ms", 0),
+            user_id=user_id,
+            kb_id=kb_id,
+        )
+        if total_tokens > 0:
+            pm.record_cost(
+                model=state.get("model", ""),
+                prompt_tokens=token_usage.get("prompt", 0),
+                completion_tokens=token_usage.get("completion", 0),
+                user_id=user_id,
+                kb_id=kb_id,
+            )
+    except Exception as e:
+        _logger.debug("性能指标记录失败: %s", e)
+
+
+# ---------------------------------------------------------------------------
 # 流式输出适配（SSE 格式）
 # ---------------------------------------------------------------------------
 
@@ -558,5 +614,10 @@ async def stream_from_graph(
 
     yield "data: [DONE]\n\n"
 
-    # log（异步执行，不阻塞流式输出）
+    # 日志记录 + 监控指标（不阻塞流式输出）
     await log_node(state, components=components)
+    _record_monitoring_metrics(
+        state, user_id=initial_state.get("user_id", 0),
+        kb_id=initial_state.get("kb_id"),
+        trace_id=initial_state.get("trace_id"),
+    )
