@@ -7,14 +7,16 @@ FastAPI 入口：注册路由、中间件、启动初始化。
 
 from __future__ import annotations
 
+import traceback
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 
+from backend.config.settings import CORS_ORIGINS
 from backend.db.session import init_db
 from backend.api.knowledge_base import router as kb_router
 from backend.api.chat import router as chat_router
@@ -24,7 +26,10 @@ from backend.api.admin import router as admin_router
 from backend.api.dashboard import router as dashboard_router
 from backend.api.monitoring import router as monitoring_router
 from backend.middleware.metrics import MetricsMiddleware
+from backend.utils.logger import get_logger
 import backend.models  # noqa: F401  # 确保所有 ORM 表注册
+
+logger = get_logger(__name__)
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -110,14 +115,39 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# CORS 中间件
+# CORS 中间件（通过环境变量 CORS_ORIGINS 配置，默认 "*" 兼容开发模式）
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=CORS_ORIGINS,
+    allow_credentials=True if CORS_ORIGINS != ["*"] else False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Security Headers 中间件（注入基本安全响应头）
+@app.middleware("http")
+async def security_headers_middleware(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["X-XSS-Protection"] = "1; mode=block"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    return response
+
+# 全局异常处理器：将未捕获异常转为安全 JSON 响应，避免泄露内部细节
+@app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception):
+    logger.error(
+        "未处理的异常 | %s %s | %s: %s\n%s",
+        request.method, request.url.path,
+        type(exc).__name__, str(exc),
+        traceback.format_exc()[-2000:],
+    )
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "服务器内部错误，请稍后重试"},
+    )
 
 # HTTP 请求指标中间件
 app.add_middleware(MetricsMiddleware)
