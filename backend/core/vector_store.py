@@ -20,6 +20,7 @@ import os
 os.environ.setdefault("ANONYMIZED_TELEMETRY", "False")
 os.environ.setdefault("POSTHOG_DISABLED", "1")
 
+import json
 import uuid
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
@@ -440,17 +441,307 @@ class ChromaVectorStore(BaseVectorStore):
 # 预留 Provider（仅定义接口，不实现）
 # ===========================================================================
 
+# ===========================================================================
+# Milvus 实现
+# ===========================================================================
+
 class MilvusVectorStore(BaseVectorStore):
-    """Milvus 向量存储（预留接口）"""
+    """Milvus 向量存储（完整实现）。
+
+    支持两种连接模式：
+    - 本地模式 (host="localhost", port=19530)
+    - 云端模式 (Milvus Cloud / Zilliz Cloud，通过 uri + token)
+
+    与 ChromaVectorStore 一致，支持 per-kb collection 和 metadata 过滤。
+    """
 
     def __init__(self, config: dict):
-        raise NotImplementedError("MilvusVectorStore 尚未实现，请使用 ChromaVectorStore")
+        self._config = config
+        self._host = config.get("host", "localhost")
+        self._port = str(config.get("port", "19530"))
+        self._uri = config.get("uri", "")
+        self._token = config.get("token", "")
+        self._collection_mode = config.get("collection_mode", "per-kb")
+        self._prefix = config.get("collection_prefix", "kb_")
+        self._default_collection_name = config.get("default_collection", "all_docs")
+        self._dim = config.get("dimensions", 2048)
+        self._alias = "rag_milvus"
+        self._connected = False
 
-    async def add_chunks(self, chunks, embeddings, modality="text"): ...
-    async def search(self, query_embedding, top_k=10, search_filter=None, collection_hint=None): ...
-    async def delete(self, delete_filter): ...
-    async def count(self, search_filter=None): ...
-    async def get_by_ids(self, chunk_ids): ...
+    def _get_client(self):
+        """延迟连接 Milvus。"""
+        if not self._connected:
+            from pymilvus import connections
+            if self._uri:
+                connections.connect(
+                    alias=self._alias, uri=self._uri, token=self._token or None,
+                )
+            else:
+                connections.connect(
+                    alias=self._alias, host=self._host, port=self._port,
+                )
+            self._connected = True
+        return self._alias
+
+    def _get_collection_name(self, kb_id: int | None = None) -> str:
+        if self._collection_mode == "per-kb":
+            if kb_id is None:
+                raise ValueError("per-kb 模式下必须提供 kb_id")
+            return f"{self._prefix}{kb_id}"
+        return self._default_collection_name
+
+    def _get_or_create_collection(self, name: str):
+        """获取或创建 Milvus collection。"""
+        from pymilvus import Collection, CollectionSchema, FieldSchema, DataType, utility
+
+        alias = self._get_client()
+        if utility.has_collection(name, using=alias):
+            return Collection(name, using=alias)
+
+        fields = [
+            FieldSchema(name="chunk_id", dtype=DataType.VARCHAR,
+                       max_length=64, is_primary=True),
+            FieldSchema(name="embedding", dtype=DataType.FLOAT_VECTOR,
+                       dim=self._dim),
+            FieldSchema(name="text", dtype=DataType.VARCHAR,
+                       max_length=65535),
+            FieldSchema(name="kb_id", dtype=DataType.INT64),
+            FieldSchema(name="doc_type", dtype=DataType.VARCHAR,
+                       max_length=50, nullable=True),
+            FieldSchema(name="chunk_level", dtype=DataType.VARCHAR,
+                       max_length=10, nullable=True),
+        ]
+        schema = CollectionSchema(
+            fields, description=f"RAG KB: {name}",
+            enable_dynamic_field=True,
+        )
+        coll = Collection(name, schema, using=alias)
+
+        # 创建向量索引（AUTOINDEX 自动选择最优索引类型）
+        index_params = {"index_type": "AUTOINDEX", "metric_type": "COSINE"}
+        coll.create_index("embedding", index_params)
+        coll.load()
+        return coll
+
+    def _get_kb_id_from_chunks(self, chunks) -> int | None:
+        for c in chunks:
+            kb = c.metadata.__dict__.get("kb_id") if hasattr(c.metadata, "kb_id") else None
+            if kb is not None:
+                return kb
+        return None
+
+    # -- 核心操作 -----------------------------------------------------------
+
+    async def add_chunks(
+        self, chunks, embeddings, modality: str = "text",
+    ) -> None:
+        if not chunks:
+            return
+        if len(chunks) != len(embeddings):
+            raise ValueError(
+                f"chunks ({len(chunks)}) 与 embeddings ({len(embeddings)}) 数量不匹配"
+            )
+
+        import asyncio
+        from backend.utils.data_utils import metadata_to_dict
+
+        kb_id = self._get_kb_id_from_chunks(chunks) if self._collection_mode == "per-kb" else None
+        coll_name = self._get_collection_name(kb_id)
+        coll = self._get_or_create_collection(coll_name)
+
+        data = {"chunk_id": [], "embedding": [], "text": [],
+                "kb_id": [], "doc_type": [], "chunk_level": []}
+        for chunk, emb in zip(chunks, embeddings):
+            meta = metadata_to_dict(chunk.metadata)
+            data["chunk_id"].append(chunk.chunk_id)
+            data["embedding"].append(emb)
+            data["text"].append(chunk.text)
+            data["kb_id"].append(meta.get("kb_id", 0) or 0)
+            data["doc_type"].append(meta.get("doc_type", ""))
+            data["chunk_level"].append(meta.get("chunk_level", "parent"))
+            # 其余元数据作为动态字段存储
+            for key, val in meta.items():
+                if key not in ("kb_id", "doc_type", "chunk_level"):
+                    data.setdefault(key, []).append(val)
+
+        loop = asyncio.get_event_loop()
+        await loop.run_in_executor(None, lambda: coll.insert(list(data.values())))
+        await loop.run_in_executor(None, coll.flush)
+
+    async def search(
+        self, query_embedding, top_k: int = 10,
+        search_filter=None, collection_hint: str | None = None,
+    ) -> list:
+        import asyncio
+        from backend.utils.logger import get_logger
+        _log = get_logger(__name__)
+        loop = asyncio.get_event_loop()
+
+        # 确定要搜索的 collections
+        if collection_hint:
+            names = [collection_hint]
+        elif self._collection_mode == "per-kb":
+            if search_filter and search_filter.kb_id is not None:
+                names = [self._get_collection_name(search_filter.kb_id)]
+            else:
+                names = self._list_kb_collections()
+        else:
+            names = [self._get_collection_name()]
+
+        expr = self._build_expr(search_filter) if search_filter else None
+        search_params = {"metric_type": "COSINE"}
+
+        all_results: list[SearchResult] = []
+        for name in names:
+            try:
+                coll = self._get_or_create_collection(name)
+                await loop.run_in_executor(None, coll.load)
+                results = await loop.run_in_executor(
+                    None,
+                    lambda: coll.search(
+                        data=[query_embedding], anns_field="embedding",
+                        param=search_params, limit=top_k,
+                        expr=expr,
+                        output_fields=["chunk_id", "text", "kb_id",
+                                      "doc_type", "chunk_level"],
+                    ),
+                )
+            except Exception as e:
+                _log.debug("Milvus 搜索失败 (collection=%s): %s", name, e)
+                continue
+
+            if not results or not results[0]:
+                continue
+
+            for hit in results[0]:
+                chunk_id = hit.entity.get("chunk_id", "")
+                text = hit.entity.get("text", "")
+                # Milvus 返回 distance，COSINE 距离范围 [0,2]
+                score = max(0.0, 1.0 - hit.distance / 2.0)
+                all_results.append(SearchResult(
+                    chunk_id=chunk_id, text=text, score=score,
+                    metadata={
+                        "kb_id": hit.entity.get("kb_id"),
+                        "doc_type": hit.entity.get("doc_type"),
+                        "chunk_level": hit.entity.get("chunk_level"),
+                    },
+                    modality="text",
+                ))
+
+        all_results.sort(key=lambda x: x.score, reverse=True)
+        return all_results[:top_k]
+
+    async def delete(self, delete_filter) -> int:
+        import asyncio
+        if delete_filter.is_empty():
+            raise ValueError("delete 至少需要一个过滤条件")
+
+        loop = asyncio.get_event_loop()
+        alias = self._get_client()
+        names = self._resolve_search_collections(delete_filter)
+        expr = self._build_expr(delete_filter)
+        total = 0
+
+        for name in names:
+            try:
+                coll = self._get_or_create_collection(name)
+                await loop.run_in_executor(None, coll.load)
+                result = await loop.run_in_executor(
+                    None, lambda: coll.delete(expr)
+                )
+                total += len(result) if result else 0
+            except Exception:
+                continue
+
+        return total
+
+    async def count(self, search_filter=None) -> int:
+        import asyncio
+        loop = asyncio.get_event_loop()
+        alias = self._get_client()
+        names = self._resolve_search_collections(search_filter)
+        total = 0
+
+        for name in names:
+            try:
+                coll = self._get_or_create_collection(name)
+                await loop.run_in_executor(None, coll.load)
+                total += await loop.run_in_executor(None, lambda: coll.num_entities)
+            except Exception:
+                continue
+
+        return total
+
+    async def get_by_ids(self, chunk_ids: list[str]) -> list:
+        import asyncio
+        loop = asyncio.get_event_loop()
+        from pymilvus import utility
+
+        alias = self._get_client()
+        results: list[SearchResult] = []
+        expr = f'chunk_id in {json.dumps(chunk_ids)}'
+
+        for name in utility.list_collections(using=alias):
+            try:
+                coll = self._get_or_create_collection(name)
+                await loop.run_in_executor(None, coll.load)
+                raw = await loop.run_in_executor(
+                    None,
+                    lambda: coll.query(
+                        expr=expr,
+                        output_fields=["chunk_id", "text", "kb_id",
+                                      "doc_type", "chunk_level"],
+                    ),
+                )
+                for row in raw:
+                    results.append(SearchResult(
+                        chunk_id=row.get("chunk_id", ""),
+                        text=row.get("text", ""),
+                        score=1.0,
+                        metadata={
+                            "kb_id": row.get("kb_id"),
+                            "doc_type": row.get("doc_type"),
+                            "chunk_level": row.get("chunk_level"),
+                        },
+                        modality="text",
+                    ))
+            except Exception:
+                continue
+
+        return results
+
+    # -- 内部工具 -----------------------------------------------------------
+
+    def _list_kb_collections(self) -> list[str]:
+        from pymilvus import utility
+        alias = self._get_client()
+        return [
+            n for n in utility.list_collections(using=alias)
+            if n.startswith(self._prefix)
+        ]
+
+    def _resolve_search_collections(
+        self, search_filter, collection_hint: str | None = None,
+    ) -> list[str]:
+        if collection_hint:
+            return [collection_hint]
+        if self._collection_mode == "per-kb":
+            if search_filter and search_filter.kb_id is not None:
+                return [self._get_collection_name(search_filter.kb_id)]
+            return self._list_kb_collections()
+        return [self._get_collection_name()]
+
+    @staticmethod
+    def _build_expr(search_filter) -> str | None:
+        """将 SearchFilter 转为 Milvus expr 表达式。"""
+        parts = []
+        if search_filter.kb_id is not None:
+            parts.append(f'kb_id == {search_filter.kb_id}')
+        if search_filter.doc_type is not None:
+            parts.append(f'doc_type == "{search_filter.doc_type}"')
+        if search_filter.chunk_level is not None:
+            parts.append(f'chunk_level == "{search_filter.chunk_level}"')
+        return " && ".join(parts) if parts else None
 
 
 class QdrantVectorStore(BaseVectorStore):
@@ -459,11 +750,11 @@ class QdrantVectorStore(BaseVectorStore):
     def __init__(self, config: dict):
         raise NotImplementedError("QdrantVectorStore 尚未实现，请使用 ChromaVectorStore")
 
-    async def add_chunks(self, chunks, embeddings, modality="text"): ...
-    async def search(self, query_embedding, top_k=10, search_filter=None, collection_hint=None): ...
-    async def delete(self, delete_filter): ...
-    async def count(self, search_filter=None): ...
-    async def get_by_ids(self, chunk_ids): ...
+    async def add_chunks(self, chunks, embeddings, modality="text") -> None: ...
+    async def search(self, query_embedding, top_k=10, search_filter=None, collection_hint=None) -> list: ...
+    async def delete(self, delete_filter) -> int: ...
+    async def count(self, search_filter=None) -> int: ...
+    async def get_by_ids(self, chunk_ids: list[str]) -> list: ...
 
 
 class WeaviateVectorStore(BaseVectorStore):
@@ -472,11 +763,11 @@ class WeaviateVectorStore(BaseVectorStore):
     def __init__(self, config: dict):
         raise NotImplementedError("WeaviateVectorStore 尚未实现，请使用 ChromaVectorStore")
 
-    async def add_chunks(self, chunks, embeddings, modality="text"): ...
-    async def search(self, query_embedding, top_k=10, search_filter=None, collection_hint=None): ...
-    async def delete(self, delete_filter): ...
-    async def count(self, search_filter=None): ...
-    async def get_by_ids(self, chunk_ids): ...
+    async def add_chunks(self, chunks, embeddings, modality="text") -> None: ...
+    async def search(self, query_embedding, top_k=10, search_filter=None, collection_hint=None) -> list: ...
+    async def delete(self, delete_filter) -> int: ...
+    async def count(self, search_filter=None) -> int: ...
+    async def get_by_ids(self, chunk_ids: list[str]) -> list: ...
 
 
 # ===========================================================================

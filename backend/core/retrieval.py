@@ -82,11 +82,11 @@ class BM25Index:
         else:
             self._bm25 = None
 
-    def search(self, query: str, top_k: int = 20) -> list[tuple[str, float, dict]]:
+    def search(self, query: str, top_k: int = 20) -> list[tuple[str, float, dict, str]]:
         """BM25 检索。
 
         返回:
-            [(chunk_id, score, metadata), ...]，按 score 降序
+            [(chunk_id, score, metadata, text), ...]，按 score 降序
         """
         if self._bm25 is None or not self._chunk_ids:
             return []
@@ -108,6 +108,7 @@ class BM25Index:
                     self._chunk_ids[idx],
                     float(score),
                     self._chunk_metadatas[idx],
+                    self._chunk_texts[idx],
                 ))
 
         return results
@@ -644,13 +645,13 @@ class HybridRetriever:
         bm25_results = self._bm25.search(query, top_k=self._initial_top_k)
 
         results: list[RetrievalResult] = []
-        for chunk_id, score, meta in bm25_results:
+        for chunk_id, score, meta, text in bm25_results:
             # 应用过滤
             if search_filter and not self._match_filter(meta, search_filter):
                 continue
             results.append(RetrievalResult(
                 chunk_id=chunk_id,
-                content="",  # BM25 不存储原文，需要后续填充
+                content=text,
                 metadata=meta,
                 score=score,
                 source="sparse",

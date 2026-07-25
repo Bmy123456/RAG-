@@ -27,6 +27,8 @@ tiktoken
 
 # 向量数据库
 chromadb
+# Milvus（可选，生产环境推荐）
+pymilvus>=3.0
 
 # LLM 客户端
 openai

@@ -110,7 +110,7 @@ class EmbeddingCache:
 
     @staticmethod
     def _hash(text: str, model: str) -> str:
-        return hashlib.md5(f"{model}::{text}".encode()).hexdigest()
+        return hashlib.sha256(f"{model}::{text}".encode()).hexdigest()
 
 
 # ===========================================================================
