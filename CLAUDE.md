@@ -132,7 +132,7 @@ React 19 + TypeScript + Vite + Ant Design 5 单页应用。
 ## 已知限制
 
 - Token 黑名单存储在进程内存 `set()` 中，重启后清空
-- 无测试框架或测试套件
+- 测试套件：`python -m pytest tests/ -v`，31 个单元测试覆盖核心模块（Token 黑名单/检索/生成器）
 - Milvus/Qdrant/Weaviate 向量库接口仅为存根实现
 
 ## 规则
