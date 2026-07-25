@@ -14,6 +14,9 @@ from pathlib import Path
 from typing import Any
 
 from backend.core.vector_store import BaseVectorStore, SearchFilter, SearchResult
+from backend.utils.logger import get_logger
+
+_logger = get_logger(__name__)
 
 # ---------------------------------------------------------------------------
 # 数据类
@@ -290,8 +293,8 @@ class QueryExpander:
                 hyde_doc = await self.expand_hyde(query)
                 if hyde_doc:
                     queries.append(hyde_doc)
-            except Exception:
-                pass  # HyDE 失败不影响主流程
+            except Exception as e:
+                _logger.debug("HyDE 查询扩展失败: %s", e)
 
         return queries
 
@@ -537,7 +540,8 @@ class HybridRetriever:
                     source="parent",
                 ))
             return results
-        except Exception:
+        except Exception as e:
+            _logger.warning("获取父 chunks 失败 (ids=%d): %s", len(parent_ids), e)
             return []
 
     def index_chunks(self, chunks: list[Any]) -> None:
@@ -611,7 +615,8 @@ class HybridRetriever:
                 emb = await self._embedding_service.embed_query(prefixed_q)
                 results = await self._dense_search(q, emb, search_filter, self._initial_top_k)
                 all_results.extend(results)
-            except Exception:
+            except Exception as e:
+                _logger.debug("稠密检索单条查询失败 (q=%s...): %s", q[:50], e)
                 continue
 
         return all_results

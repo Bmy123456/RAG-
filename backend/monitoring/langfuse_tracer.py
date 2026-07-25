@@ -18,6 +18,10 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
+from backend.utils.logger import get_logger
+
+_logger = get_logger(__name__)
+
 
 # ---------------------------------------------------------------------------
 # Trace 数据结构
@@ -163,7 +167,8 @@ class LangfuseTracer:
                 host=cfg.get("host", "https://cloud.langfuse.com"),
             )
             self._langfuse_enabled = True
-        except Exception:
+        except Exception as e:
+            _logger.warning("Langfuse SDK 初始化失败，回退到本地 SQLite 模式: %s", e)
             self._langfuse_enabled = False
 
     # -- Trace 生命周期 --------------------------------------------------------
@@ -203,8 +208,8 @@ class LangfuseTracer:
                     metadata=metadata,
                     tags=tags,
                 )
-            except Exception:
-                pass
+            except Exception as e:
+                _logger.debug("Langfuse start_trace 上报失败: %s", e)
 
         return trace_id
 
@@ -238,8 +243,8 @@ class LangfuseTracer:
                     output=answer,
                     metadata={"model": model, "total_tokens": total_tokens, "error": error},
                 )
-            except Exception:
-                pass
+            except Exception as e:
+                _logger.debug("Langfuse end_trace 上报失败: %s", e)
 
     # -- Span 记录 -------------------------------------------------------------
 
@@ -272,8 +277,8 @@ class LangfuseTracer:
                     input=input_data,
                     metadata=metadata,
                 )
-            except Exception:
-                pass
+            except Exception as e:
+                _logger.debug("Langfuse start_span 上报失败: %s", e)
 
         return span_id
 
@@ -312,8 +317,8 @@ class LangfuseTracer:
                     level=level,
                     status_message=status_message,
                 )
-            except Exception:
-                pass
+            except Exception as e:
+                _logger.debug("Langfuse end_span 上报失败: %s", e)
 
     # -- Score 关联 ------------------------------------------------------------
 
@@ -338,8 +343,8 @@ class LangfuseTracer:
                     value=value,
                     comment=comment,
                 )
-            except Exception:
-                pass
+            except Exception as e:
+                _logger.debug("Langfuse add_score 上报失败: %s", e)
 
         # 本地更新
         self._update_db_scores(trace_id, trace.scores if trace else {})

@@ -26,6 +26,10 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from backend.utils.logger import get_logger
+
+_logger = get_logger(__name__)
+
 
 # ---------------------------------------------------------------------------
 # 指标数据结构
@@ -374,8 +378,8 @@ class PerfMonitor:
             )
             conn.commit()
             conn.close()
-        except Exception:
-            pass
+        except Exception as e:
+            _logger.debug("延迟数据持久化失败: %s", e)
 
     def _persist_cost(self, rec: CostRecord):
         try:
@@ -386,8 +390,8 @@ class PerfMonitor:
             )
             conn.commit()
             conn.close()
-        except Exception:
-            pass
+        except Exception as e:
+            _logger.debug("Token 成本数据持久化失败: %s", e)
 
     def _persist_error(self, rec: ErrorRecord):
         try:
@@ -398,8 +402,8 @@ class PerfMonitor:
             )
             conn.commit()
             conn.close()
-        except Exception:
-            pass
+        except Exception as e:
+            _logger.debug("错误数据持久化失败: %s", e)
 
     def _persist_recall(self, rec: RecallRecord):
         try:
@@ -410,8 +414,8 @@ class PerfMonitor:
             )
             conn.commit()
             conn.close()
-        except Exception:
-            pass
+        except Exception as e:
+            _logger.debug("召回率数据持久化失败: %s", e)
 
 
 # ---------------------------------------------------------------------------

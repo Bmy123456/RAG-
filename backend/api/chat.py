@@ -22,6 +22,9 @@ from backend.db.crud import get_kb
 from backend.db.session import get_db
 from backend.api.auth import require_user
 from backend.models.user import User
+from backend.utils.logger import get_logger
+
+_logger = get_logger(__name__)
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
 
@@ -127,8 +130,8 @@ async def chat(
             metadata={"strategy": data.strategy, "stream": data.stream},
             tags=["chat"],
         )
-    except Exception:
-        pass
+    except Exception as e:
+        _logger.warning("Langfuse Trace 初始化失败: %s", e)
 
     initial_state: RAGState = {
         "question": data.question,
@@ -181,8 +184,8 @@ async def chat(
                 engine = get_alerting_engine()
                 engine.check_faithfulness(result_state.get("faithfulness_score", 1.0) or 1.0)
                 engine.check_token_budget(result_state.get("token_usage", {}).get("total", 0))
-            except Exception:
-                pass
+            except Exception as e:
+                _logger.debug("告警检查失败: %s", e)
 
         # 性能指标记录
         try:
@@ -204,8 +207,8 @@ async def chat(
                     user_id=user.id,
                     kb_id=data.kb_id,
                 )
-        except Exception:
-            pass
+        except Exception as e:
+            _logger.debug("性能指标记录失败: %s", e)
 
         return ChatResponse(
             session_id=session_id,

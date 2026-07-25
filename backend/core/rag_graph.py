@@ -15,6 +15,10 @@ from typing import Any, AsyncIterator, TypedDict
 
 from langgraph.graph import END, StateGraph
 
+from backend.utils.logger import get_logger
+
+_logger = get_logger(__name__)
+
 # ---------------------------------------------------------------------------
 # 状态定义
 # ---------------------------------------------------------------------------
@@ -359,8 +363,8 @@ async def log_node(state: RAGState, *, components: dict) -> dict:
             cited_ids = {s.get("chunk_id") for s in state.get("sources", []) if s.get("chunk_id")}
             all_ids = {d.chunk_id for d in reranked_docs}
             utilization_rate = round(len(cited_ids & all_ids) / max(1, len(all_ids)), 4)
-        except Exception:
-            pass
+        except Exception as e:
+            _logger.warning("质量指标计算失败: %s", e)
 
     # 记录查询日志
     if QA_LOGGING_ENABLED:
@@ -407,8 +411,9 @@ async def log_node(state: RAGState, *, components: dict) -> dict:
                 })
             finally:
                 log_db.close()
-        except Exception:
-            pass  # 日志失败不影响主流程
+        except Exception as e:
+            _logger.warning("查询日志持久化失败 (user=%s, kb=%s): %s",
+                          state.get("user_id"), state.get("kb_id"), e)
 
     return {
         "faithfulness_score": faithfulness_score,

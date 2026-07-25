@@ -17,6 +17,10 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any
 
+from backend.utils.logger import get_logger
+
+_logger = get_logger(__name__)
+
 
 # ---------------------------------------------------------------------------
 # 数据类
@@ -199,6 +203,7 @@ class BgeReranker(BaseReranker):
                         raise RuntimeError(f"Rerank API 错误 ({resp.status}): {text[:200]}")
                     data = await resp.json()
         except Exception as e:
+            _logger.warning("云端 Rerank API 调用失败，回退到原始排序: %s", e)
             # 云端调用失败时回退到原始顺序
             return [
                 RerankResult(
@@ -497,7 +502,8 @@ class LLMPairwiseReranker(BaseReranker):
                         return doc_b.chunk_id
                     else:
                         return doc_a.chunk_id  # 默认
-                except Exception:
+                except Exception as e:
+                    _logger.debug("LLM pairwise 比较失败: %s", e)
                     return doc_a.chunk_id
 
         # 并发比较（限制并发数避免太多请求）

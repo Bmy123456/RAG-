@@ -21,6 +21,10 @@ from typing import Any
 
 import tiktoken
 
+from backend.utils.logger import get_logger
+
+_logger = get_logger(__name__)
+
 # ---------------------------------------------------------------------------
 # 数据类
 # ---------------------------------------------------------------------------
@@ -314,7 +318,8 @@ class QueryRewriter:
             )
             answer = resp.choices[0].message.content.strip().lower()
             return "yes" in answer
-        except Exception:
+        except Exception as e:
+            _logger.debug("指代检测 LLM 调用失败: %s", e)
             return False
 
     async def rewrite(self, query: str, history: list[Message]) -> str:
@@ -331,7 +336,8 @@ class QueryRewriter:
             )
             rewritten = resp.choices[0].message.content.strip()
             return rewritten if rewritten else query
-        except Exception:
+        except Exception as e:
+            _logger.debug("问题改写 LLM 调用失败，返回原始查询: %s", e)
             return query
 
     async def rewrite_if_needed(
