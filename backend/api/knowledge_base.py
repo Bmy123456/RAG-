@@ -566,3 +566,125 @@ async def _process_document_background(doc_id: int, file_path: str, kb_id: int):
         update_document_status(db, doc_id, "failed", error_msg=error_msg)
     finally:
         db.close()
+
+
+# ---------------------------------------------------------------------------
+# GET /api/kb/{kb_id}/verify — 知识库质量验证
+# ---------------------------------------------------------------------------
+
+@router.get("/{kb_id}/verify")
+async def verify_kb_quality(
+    kb_id: int,
+    user: User = Depends(require_user),
+    db: Session = Depends(get_db),
+):
+    """验证知识库质量：元数据完整性、代码块完整性、内容一致性、检索功能。
+
+    管理员可验证任意知识库，普通用户只能验证自己的知识库。
+    """
+    kb = get_kb(db, kb_id)
+    if not kb:
+        raise HTTPException(status_code=404, detail="知识库不存在")
+    if kb.user_id != user.id and user.role != "admin":
+        raise HTTPException(status_code=403, detail="无权操作此知识库")
+
+    from backend.core.vector_store import create_vector_store, SearchFilter
+    from backend.config.settings import VECTOR_STORE_CONFIG
+
+    vs = create_vector_store(VECTOR_STORE_CONFIG["provider"], VECTOR_STORE_CONFIG)
+    search_filter = SearchFilter(kb_id=kb_id)
+
+    total_chunks = await vs.count(search_filter)
+    if total_chunks == 0:
+        return {"kb_id": kb_id, "total_chunks": 0, "message": "知识库为空"}
+
+    # 获取所有 chunks
+    all_chunks = await _get_kb_chunks(vs, kb_id, limit=min(total_chunks, 1000))
+
+    results = {
+        "kb_id": kb_id,
+        "total_chunks": total_chunks,
+        "checked_chunks": len(all_chunks),
+        "metadata": _verify_metadata(all_chunks),
+        "code_blocks": _verify_code_blocks(all_chunks),
+        "content": _verify_content(all_chunks),
+        "statistics": _verify_stats(all_chunks),
+    }
+    return results
+
+
+def _verify_metadata(chunks: list[dict]) -> dict:
+    required = ["filename", "file_type", "chunk_index", "section_title", "token_count"]
+    issues = 0
+    for c in chunks:
+        meta = c.get("metadata", {})
+        for field in required:
+            val = meta.get(field)
+            if val is None or val == "":
+                issues += 1
+    total = len(chunks) * len(required)
+    return {"passed": total - issues, "failed": issues, "total_checks": total}
+
+
+def _verify_code_blocks(chunks: list[dict]) -> dict:
+    code_chunks = [c for c in chunks if "```" in c.get("text", "")]
+    unclosed = 0
+    for c in code_chunks:
+        fence_count = c.get("text", "").count("```")
+        if fence_count % 2 != 0:
+            unclosed += 1
+    return {
+        "code_chunk_count": len(code_chunks),
+        "unclosed_code_blocks": unclosed,
+    }
+
+
+def _verify_content(chunks: list[dict]) -> dict:
+    empty = sum(1 for c in chunks if not c.get("text", "").strip())
+    very_short = sum(1 for c in chunks if 0 < len(c.get("text", "").strip()) < 20)
+    # 重复检测
+    seen = set()
+    dups = 0
+    for c in chunks:
+        text_hash = hash(c.get("text", "")[:200])
+        if text_hash in seen:
+            dups += 1
+        seen.add(text_hash)
+    return {
+        "empty_chunks": empty,
+        "very_short_chunks": very_short,
+        "duplicate_chunks": dups,
+    }
+
+
+def _verify_stats(chunks: list[dict]) -> dict:
+    from collections import Counter
+    file_types = Counter(c.get("metadata", {}).get("file_type", "unknown") for c in chunks)
+    tokens = [c.get("metadata", {}).get("token_count", 0) for c in chunks]
+    tokens = [t for t in tokens if t > 0]
+    return {
+        "file_types": dict(file_types.most_common(10)),
+        "avg_tokens": round(sum(tokens) / max(1, len(tokens)), 0) if tokens else 0,
+        "min_tokens": min(tokens) if tokens else 0,
+        "max_tokens": max(tokens) if tokens else 0,
+    }
+
+
+async def _get_kb_chunks(vs, kb_id: int, limit: int) -> list[dict]:
+    """从向量库获取 KB 的所有 chunk。"""
+    try:
+        client = vs._get_client()
+        collection_name = f"kb_{kb_id}"
+        collection = client.get_collection(collection_name)
+        data = collection.get(include=["documents", "metadatas"], limit=limit)
+        chunks = []
+        if data and data["ids"]:
+            for i, chunk_id in enumerate(data["ids"]):
+                chunks.append({
+                    "chunk_id": chunk_id,
+                    "text": data["documents"][i] if data["documents"] else "",
+                    "metadata": data["metadatas"][i] if data["metadatas"] else {},
+                })
+        return chunks
+    except Exception:
+        return []

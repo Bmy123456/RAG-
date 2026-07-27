@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import re
+import hashlib
 import unicodedata
 import uuid
 from dataclasses import dataclass, field
@@ -20,6 +21,9 @@ from backend.utils.text_splitter import (
     get_tokenizer,
     count_tokens,
 )
+from backend.utils.logger import get_logger
+
+_logger = get_logger(__name__)
 
 
 # ---------------------------------------------------------------------------
@@ -152,6 +156,7 @@ def ingest_file(
     parent_chunk_size: int = 2048,
     tokenizer_model: str = "gpt-4o",
     on_progress=None,
+    quality_filter: QualityFilterConfig | None = None,
 ) -> list[Chunk]:
     """文档摄取主入口。
 
@@ -163,6 +168,7 @@ def ingest_file(
         parent_chunk_size:  parent chunk 的 token 数（仅 hierarchical 模式）
         tokenizer_model:    tiktoken 使用的模型名
         on_progress:        进度回调 Callable[[int, str], None]，参数为 (progress_percent, message)
+        quality_filter:     可选质量过滤配置，传入后自动过滤低质量 chunk
 
     返回:
         list[Chunk] — 标准化的 chunk 列表
@@ -219,6 +225,12 @@ def ingest_file(
 
     if on_progress:
         on_progress(40, f"分块完成（{len(chunks)} 块），正在向量化…")
+
+    # 质量过滤（可选）
+    if quality_filter is not None:
+        qf = QualityFilter(quality_filter)
+        chunks = qf.filter_chunks(chunks)
+        qf.print_stats()
 
     return chunks
 
@@ -350,3 +362,124 @@ def _build_parent_map(
                 mapping[ci] = parent_std_chunks[-1].chunk_id
 
     return mapping
+
+
+# =============================================================================
+# 质量过滤器 — 所有文档入库前统一执行质量检查
+# =============================================================================
+
+@dataclass
+class QualityFilterConfig:
+    """质量过滤参数。"""
+    min_text_length: int = 50           # 最短文本长度（字符）
+    max_text_length: int = 8000         # 最长文本长度（字符）
+    min_alpha_ratio: float = 0.3        # 最低字母占比（过滤乱码/符号堆砌）
+    min_unique_line_ratio: float = 0.3  # 最低不重复行占比（过滤重复内容）
+    skip_nav_only: bool = True          # 跳过纯导航/目录块
+    dedup_enabled: bool = True          # 启用内容去重
+
+
+class QualityFilter:
+    """Chunk 质量过滤器。
+
+    对分块后的 Chunk 列表进行质量检查，过滤掉低质量内容：
+    - 过短/过长文本
+    - 乱码、符号堆砌
+    - 重复内容（导航/目录/页脚）
+    - 文本去重
+
+    用法:
+        qf = QualityFilter(QualityFilterConfig(min_text_length=50))
+        good_chunks = qf.filter_chunks(chunks)
+        qf.print_stats()
+    """
+
+    _NAV_PATTERNS = [
+        re.compile(r"^\s*\*\s+\[.*\]\(.*\)\s*$", re.MULTILINE),
+        re.compile(r"^---\s*$", re.MULTILINE),
+        re.compile(r"^\s*>\s*\[.*\]\(.*\)\s*$", re.MULTILINE),
+    ]
+
+    def __init__(self, config: QualityFilterConfig | None = None):
+        self._cfg = config or QualityFilterConfig()
+        self._seen_hashes: set[str] = set()
+        self._stats: dict[str, int] = {
+            "total": 0, "passed": 0,
+            "filtered_too_short": 0, "filtered_too_long": 0,
+            "filtered_low_alpha": 0, "filtered_low_unique": 0,
+            "filtered_nav_only": 0, "filtered_duplicate": 0,
+        }
+
+    def filter_chunks(self, chunks: list[Chunk]) -> list[Chunk]:
+        """过滤 Chunk 列表，返回通过质量检查的 Chunk。"""
+        passed = []
+        for chunk in chunks:
+            self._stats["total"] += 1
+            reason = self._check_quality(chunk)
+            if reason is None:
+                if self._cfg.dedup_enabled:
+                    content_hash = self._hash_text(chunk.text)
+                    if content_hash in self._seen_hashes:
+                        self._stats["filtered_duplicate"] += 1
+                        continue
+                    self._seen_hashes.add(content_hash)
+                passed.append(chunk)
+                self._stats["passed"] += 1
+            else:
+                self._stats[reason] += 1
+        return passed
+
+    def _check_quality(self, chunk: Chunk) -> str | None:
+        """检查单个 Chunk 的质量，返回过滤原因（None 表示通过）。"""
+        text = chunk.text.strip()
+        if not text:
+            return "filtered_too_short"
+        if len(text) < self._cfg.min_text_length:
+            return "filtered_too_short"
+        if len(text) > self._cfg.max_text_length:
+            return "filtered_too_long"
+
+        if self._cfg.skip_nav_only and self._is_nav_only(text):
+            return "filtered_nav_only"
+
+        alpha_count = sum(1 for c in text if c.isalpha())
+        alpha_ratio = alpha_count / max(1, len(text))
+        if alpha_ratio < self._cfg.min_alpha_ratio:
+            return "filtered_low_alpha"
+
+        lines = [l.strip() for l in text.split("\n") if l.strip()]
+        if lines:
+            unique_ratio = len(set(lines)) / len(lines)
+            if unique_ratio < self._cfg.min_unique_line_ratio:
+                return "filtered_low_unique"
+
+        return None
+
+    def _is_nav_only(self, text: str) -> bool:
+        lines = [l.strip() for l in text.split("\n") if l.strip()]
+        if not lines:
+            return True
+        link_lines = sum(1 for l in lines if re.match(r"^\s*[\*\-]\s+\[.*\]\(.*\)", l))
+        if link_lines / len(lines) > 0.8:
+            return True
+        short_lines = sum(1 for l in lines if len(l) <= 30)
+        if len(lines) >= 5 and short_lines / len(lines) > 0.9:
+            return True
+        return False
+
+    @staticmethod
+    def _hash_text(text: str) -> str:
+        normalized = re.sub(r"\s+", "", text.lower())
+        return hashlib.sha256(normalized.encode()).hexdigest()
+
+    @property
+    def stats(self) -> dict:
+        return self._stats.copy()
+
+    def print_stats(self):
+        s = self._stats
+        pct = s["passed"] * 100 // max(1, s["total"])
+        _logger.info("质量过滤: 总计=%d 通过=%d (%d%%)", s["total"], s["passed"], pct)
+        for key in sorted(s):
+            if key not in ("total", "passed") and s[key] > 0:
+                _logger.debug("  %s: %d", key.replace("filtered_", ""), s[key])

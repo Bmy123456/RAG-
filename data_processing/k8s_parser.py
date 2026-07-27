@@ -29,6 +29,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from backend.utils.text_utils import HugoCleaner
+
 
 # ---------------------------------------------------------------------------
 # 数据类
@@ -81,130 +83,6 @@ class K8sChunk:
     text: str
     metadata: K8sChunkMetadata
 
-
-# ---------------------------------------------------------------------------
-# Hugo 清洗器
-# ---------------------------------------------------------------------------
-
-class HugoCleaner:
-    """清洗 Hugo shortcode 和特殊语法，保留纯 Markdown 内容。"""
-
-    # Hugo shortcode 模式
-    # {{< shortcode param1 param2 >}}  或  {{% shortcode param1 param2 %}}
-    _SHORTCODE_INLINE = re.compile(
-        r"\{\{[<%]\s*([\w-]+)(.*?)\s*[>%]\}\}",
-        re.DOTALL,
-    )
-
-    # {{< shortcode >}}...{{< /shortcode >}} 包围的块
-    _SHORTCODE_BLOCK = re.compile(
-        r"\{\{[<%]\s*([\w-]+)(.*?)\s*[>%]\}\}(.*?)\{\{[<%]\s*/\1\s*[>%]\}\}",
-        re.DOTALL,
-    )
-
-    # Hugo 特殊标记
-    _HUGO_MARKERS = re.compile(
-        r"<!--\s*(overview|body|steps|whatsnext|options|synopsis|discussion|caution|warning|note|prerequisites)\s*-->",
-        re.IGNORECASE,
-    )
-
-    # HTML 注释（保留内容，去掉注释标记）
-    _HTML_COMMENT = re.compile(r"<!--(.*?)-->", re.DOTALL)
-
-    # 自定义锚点标题: ## Title {#anchor}
-    _ANCHOR_HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*\{#[\w-]+\}\s*$", re.MULTILINE)
-
-    # 多余空行
-    _MULTI_BLANK = re.compile(r"\n{3,}")
-
-    @classmethod
-    def clean(cls, text: str) -> str:
-        """清洗 Hugo 特有语法，保留纯 Markdown 内容。"""
-        # 1. 处理包围型 shortcode（保留内部内容）
-        text = cls._SHORTCODE_BLOCK.sub(r"\3", text)
-
-        # 2. 处理引用外部文件的 shortcode（如 include、code_sample）
-        text = re.sub(
-            r"\{\{[<%]\s*(?:include|code_sample)\s+[^>]*[>%]\}\}",
-            "",
-            text,
-        )
-
-        # 3. 处理行内 shortcode：提取可读文本
-        text = cls._process_inline_shortcodes(text)
-
-        # 4. 处理 Hugo 段落标记（保留标记后的文本）
-        text = cls._HUGO_MARKERS.sub("", text)
-
-        # 5. 处理 HTML 注释（中文文档中英文原文的注释）
-        text = cls._strip_html_comments(text)
-
-        # 6. 处理自定义锚点标题
-        text = cls._ANCHOR_HEADING.sub(r"\1 \2", text)
-
-        # 7. 清理多余空行
-        text = cls._MULTI_BLANK.sub("\n\n", text)
-
-        return text.strip()
-
-    @classmethod
-    def _process_inline_shortcodes(cls, text: str) -> str:
-        """处理行内 shortcode，提取可读文本。"""
-
-        def _replace(m: re.Match) -> str:
-            name = m.group(1)
-            params = m.group(2).strip()
-
-            # glossary_tooltip: 提取 text 参数
-            if name == "glossary_tooltip":
-                text_match = re.search(r'text="([^"]*)"', params)
-                return text_match.group(1) if text_match else ""
-
-            # feature-state: 提取版本和状态
-            if name == "feature-state":
-                version_match = re.search(r'for_k8s_version="([^"]*)"', params)
-                state_match = re.search(r'state="([^"]*)"', params)
-                parts = []
-                if state_match:
-                    parts.append(state_match.group(1).capitalize())
-                if version_match:
-                    parts.append(f"(v{version_match.group(1).lstrip('v')})")
-                return " ".join(parts) if parts else ""
-
-            # heading: 提取文本
-            if name == "heading":
-                text_match = re.search(r'"([^"]*)"', params)
-                return text_match.group(1).capitalize() if text_match else ""
-
-            # version-check
-            if name == "version-check":
-                return ""
-
-            # tab / tab name=: 保留 tab 名称
-            if name == "tab":
-                name_match = re.search(r'name="([^"]*)"', params)
-                return f"**{name_match.group(1)}:**" if name_match else ""
-
-            # 其他 shortcode：尝试提取引号中的文本
-            quoted = re.findall(r'"([^"]*)"', params)
-            return " ".join(quoted) if quoted else ""
-
-        return cls._SHORTCODE_INLINE.sub(_replace, text)
-
-    @classmethod
-    def _strip_html_comments(cls, text: str) -> str:
-        """处理 HTML 注释。
-
-        对于中文文档中包含英文原文的注释块（多行），直接删除整个注释。
-        对于单行空注释标记（如 <!-- overview -->），已经在 _HUGO_MARKERS 中处理。
-        """
-        def _replace(m: re.Match) -> str:
-            content = m.group(1).strip()
-            # 如果注释内容很短（小于 50 字符），可能是标记，删除
-            # 如果注释内容很长（中文文档中的英文原文），也删除
-            return ""
-
-        return cls._HTML_COMMENT.sub(_replace, text)
 
 
 # ---------------------------------------------------------------------------
