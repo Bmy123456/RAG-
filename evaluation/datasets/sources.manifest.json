@@ -1,0 +1,1206 @@
+{
+  "dataset_version": "golden_v1",
+  "source": "D:/Download/Vscode/Projects/RAG_project/data/evaluation/golden_test_set.jsonl",
+  "cases": {
+    "golden-001": [
+      {
+        "source_type": "official_docs",
+        "path": "reference/glossary/pod.md",
+        "quote": "A Pod is the smallest deployable unit of computing that you can create and manage in Kubernetes.",
+        "content_hash": "sha256:ce9051b01e8215bbdf190771f1f400f8388af9f39ff24508f67e24c8690c7346"
+      }
+    ],
+    "golden-002": [
+      {
+        "source_type": "official_docs",
+        "path": "reference/glossary/service.md",
+        "quote": "An abstract way to expose an application running on a set of Pods as a network service.",
+        "content_hash": "sha256:7aba5d7d7cf7e49d6689c52d6363d1caa891436200a8bd55d303ca0175f43dba"
+      }
+    ],
+    "golden-003": [
+      {
+        "source_type": "official_docs",
+        "path": "reference/glossary/namespace.md",
+        "quote": "An abstraction used by Kubernetes to support isolation of multiple virtual clusters on the same physical cluster.",
+        "content_hash": "sha256:11c06be5868d7c5361c84cfb2af92aadf5badafd414b8f68ad48eb68c54ed6f8"
+      }
+    ],
+    "golden-004": [
+      {
+        "source_type": "official_docs",
+        "path": "concepts/workloads/controllers/deployment.md",
+        "quote": "A Deployment provides declarative updates for Pods and ReplicaSets.",
+        "content_hash": "sha256:d25d6e65ccfce98c3ef72cf46ef3a3c50870378846f88ed80bd196a4e1c1363f"
+      }
+    ],
+    "golden-005": [
+      {
+        "source_type": "official_docs",
+        "path": "concepts/workloads/controllers/daemonset.md",
+        "quote": "A DaemonSet ensures that all (or some) Nodes run a copy of a Pod.",
+        "content_hash": "sha256:1c8f88a5330deead9010b993467eb394dd9ac9b0ca2a09e1c618694cf7d8f011"
+      }
+    ],
+    "golden-006": [
+      {
+        "source_type": "official_docs",
+        "path": "concepts/workloads/controllers/statefulset.md",
+        "quote": "StatefulSet is the workload API object used to manage stateful applications.",
+        "content_hash": "sha256:7d6ab21327d2890ce3ebffe3861ca0257e5d62e21c2e5c0122d47cb971aab64f"
+      }
+    ],
+    "golden-007": [
+      {
+        "source_type": "official_docs",
+        "path": "concepts/services-networking/ingress.md",
+        "quote": "An API object that manages external access to the services in a cluster, typically HTTP.",
+        "content_hash": "sha256:9a108c7dd1d44cb99801756a72c64d436f9ea2c43c08ae02b1400286e97e93c7"
+      }
+    ],
+    "golden-008": [
+      {
+        "source_type": "official_docs",
+        "path": "concepts/configuration/configmap.md",
+        "quote": "A ConfigMap is an API object used to store non-confidential data in key-value pairs.",
+        "content_hash": "sha256:9d1d416de121d781fa2db508fd2edc7972fde558828cde573e9bbd93fabc2191"
+      }
+    ],
+    "golden-009": [
+      {
+        "source_type": "official_docs",
+        "path": "concepts/workloads/pods/pod-lifecycle.md",
+        "quote": "Pending: The Pod has been accepted by the Kubernetes cluster, but one or more of the containers has not been made ready to run.",
+        "content_hash": "sha256:662e73adee61af0d71871a1b348d77cdf92c6f3db11cb3fc6013187b3fcab754"
+      }
+    ],
+    "golden-010": [
+      {
+        "source_type": "official_docs",
+        "path": "concepts/architecture/nodes.md",
+        "quote": "A node is a worker machine in Kubernetes.",
+        "content_hash": "sha256:f1453a83193f9e8beb00a6dacfc069621d14dbf11af42e0f1d384fa256b79827"
+      }
+    ],
+    "golden-011": [
+      {
+        "source_type": "official_docs",
+        "path": "concepts/security/rbac-good-practices.md",
+        "quote": "Role-based access control (RBAC) is a method of regulating access based on the roles of individual users.",
+        "content_hash": "sha256:8844cb032d6e10baf84776559e20c5c32d2486e4fa68e92c937b7438c300e592"
+      }
+    ],
+    "golden-012": [
+      {
+        "source_type": "official_docs",
+        "path": "concepts/policy/resource-quotas.md",
+        "quote": "A resource quota provides constraints that limit aggregate resource consumption per namespace.",
+        "content_hash": "sha256:b0c74d419b32139b7f07fbf74cadbdf824c676a98bf3ac1f3a217215f63b4ae4"
+      }
+    ],
+    "golden-013": [
+      {
+        "source_type": "official_docs",
+        "path": "concepts/storage/persistent-volumes.md",
+        "quote": "A PersistentVolume (PV) is a piece of storage in the cluster that has been provisioned by an administrator.",
+        "content_hash": "sha256:019898315051d05c840b015152c219d18941e3e24c660c7cca112b261faf5d7f"
+      }
+    ],
+    "golden-014": [
+      {
+        "source_type": "official_docs",
+        "path": "concepts/scheduling-eviction/kube-scheduler.md",
+        "quote": "The Kubernetes scheduler watches for newly created Pods with no assigned node, and selects a node for them to run on.",
+        "content_hash": "sha256:94d3dea62191f3dfd1eea5876ad3bbee2759d5963a29e3b394205dc57e7eaa7d"
+      }
+    ],
+    "golden-015": [
+      {
+        "source_type": "official_docs",
+        "path": "concepts/overview/working-with-objects/kubernetes-objects.md",
+        "quote": "Kubernetes objects are persistent entities in the Kubernetes system.",
+        "content_hash": "sha256:d521b02461f666bbaecaab9f24f5d2b35a1006c5276e297d383d8536b771ac4e"
+      }
+    ],
+    "golden-016": [
+      {
+        "source_type": "official_docs",
+        "path": "tasks/configure-pod-container/assign-memory-resource.md",
+        "quote": "To specify a memory request, include the resources:requests field.",
+        "content_hash": "sha256:8861cdbac84729554cdb202c4e7bd65d76847e2c3b26ca6d077f45030aca18e0"
+      }
+    ],
+    "golden-017": [
+      {
+        "source_type": "official_docs",
+        "path": "tasks/configure-pod-container/configure-liveness-readiness-startup-probes.md",
+        "quote": "Kubernetes provides liveness probes, readiness probes, and startup probes.",
+        "content_hash": "sha256:f4e259bacba4f524a4cd8863ebe20b7e4d93cf15d5481db5baeec605852fc4aa"
+      }
+    ],
+    "golden-018": [
+      {
+        "source_type": "official_docs",
+        "path": "concepts/workloads/controllers/deployment.md",
+        "quote": "You can roll back a Deployment by using kubectl rollout undo.",
+        "content_hash": "sha256:d0b74856e62ffe58dbe916516848e7ebadb81678d2f2d3f0ab54b1f495cc5a29"
+      }
+    ],
+    "golden-019": [
+      {
+        "source_type": "official_docs",
+        "path": "reference/glossary/namespace.md",
+        "quote": "kubectl create namespace <name>",
+        "content_hash": "sha256:0aace36ff67a26a628bd705642fe0aea4562b026d626f3d1b115629c8011188b"
+      }
+    ],
+    "golden-020": [
+      {
+        "source_type": "official_docs",
+        "path": "reference/setup-tools/kubeadm/kubeadm-init.md",
+        "quote": "kubeadm init bootstraps a Kubernetes control-plane node.",
+        "content_hash": "sha256:cd7650199a480f3ec27d3b2872d95d69995aafbaad31a75ec21220b5f22c52c0"
+      }
+    ],
+    "golden-021": [
+      {
+        "source_type": "official_docs",
+        "path": "concepts/workloads/controllers/deployment.md",
+        "quote": "Rolling update strategy replaces old Pods with new ones incrementally.",
+        "content_hash": "sha256:7dd005321300c88b0e9efe472b24cfe373f1645a7a57964851a731ce6ac61787"
+      }
+    ],
+    "golden-022": [
+      {
+        "source_type": "official_docs",
+        "path": "concepts/workloads/pods/pod-lifecycle.md",
+        "quote": "CrashLoopBackOff means the Pod is crashing repeatedly.",
+        "content_hash": "sha256:d44c4ee58e3137a9a21250898b4e5051ead11d49cc9605e592d14570f1798dd8"
+      }
+    ],
+    "golden-023": [
+      {
+        "source_type": "official_docs",
+        "path": "concepts/scheduling-eviction/kube-scheduler.md",
+        "quote": "nodeSelector specifies key-value pairs. Node must have matching labels.",
+        "content_hash": "sha256:ed34264469ab72811473c3470bedf2b40f3945aa2b95035a66cab2117d7b3329"
+      }
+    ],
+    "golden-024": [
+      {
+        "source_type": "official_docs",
+        "path": "tasks/run-application/run-stateless-application-deployment.md",
+        "quote": "kubectl expose deployment <name> --type=LoadBalancer --port=80",
+        "content_hash": "sha256:5c75a9c6cebb1afff4d8f0461c7ecd4ae1c54964cca73c3e8188a80dbd937ebb"
+      }
+    ],
+    "golden-025": [
+      {
+        "source_type": "official_docs",
+        "path": "tasks/configure-pod-container/assign-cpu-resource.md",
+        "quote": "To specify a CPU request, include resources:requests.cpu.",
+        "content_hash": "sha256:ad724d0c704f979c9789ff4cc04ae3072edf02f6036c8c8de6b396c7cb370766"
+      }
+    ],
+    "golden-026": [
+      {
+        "source_type": "official_docs",
+        "path": "concepts/workloads/pods/pod-lifecycle.md",
+        "quote": "kubectl get pods lists all Pods in current namespace.",
+        "content_hash": "sha256:bd8813bf1b3b0dfa9d728ccd49a424e3836c643203b2a3e5becb89790062bd4f"
+      }
+    ],
+    "golden-027": [
+      {
+        "source_type": "official_docs",
+        "path": "concepts/workloads/controllers/deployment.md",
+        "quote": "kubectl scale deployment <name> --replicas=<number>",
+        "content_hash": "sha256:a02e001a7b69aa7358359b99de89bb2caf1a212b09df9f5673a8a5f1306d3c21"
+      }
+    ],
+    "golden-028": [
+      {
+        "source_type": "official_docs",
+        "path": "concepts/configuration/configmap.md",
+        "quote": "kubectl create configmap my-config --from-literal=key1=value1",
+        "content_hash": "sha256:4be956ebd3fb852a69d569d3a5e56fd641109d9b45ce0abce8aa31738b35b1b9"
+      }
+    ],
+    "golden-029": [
+      {
+        "source_type": "official_docs",
+        "path": "concepts/workloads/controllers/deployment.md",
+        "quote": "kubectl rollout status deployment/<name> shows the rollout status.",
+        "content_hash": "sha256:756b4fa0d035c7ca5310d14dc4c9101e773d7e6dc0e08764aa779410917acaf4"
+      }
+    ],
+    "golden-030": [
+      {
+        "source_type": "official_docs",
+        "path": "tasks/configure-pod-container/configure-liveness-readiness-startup-probes.md",
+        "quote": "Startup probes are useful for containers that take a long time to start.",
+        "content_hash": "sha256:dfdaa7803d9fcb42c563b5f2eb2dca2f3e2ac9d12d4191dce145af677089d593"
+      }
+    ],
+    "golden-031": [
+      {
+        "source_type": "official_docs",
+        "path": "reference/setup-tools/kubeadm/kubeadm-init.md",
+        "quote": "kubectl create creates a new resource. Fails if already exists.",
+        "content_hash": "sha256:a31322ca89216524d5a80dd92d58e0c1d63909b9a2cdbaa88dc134e88aa49dbb"
+      }
+    ],
+    "golden-032": [
+      {
+        "source_type": "official_docs",
+        "path": "concepts/workloads/pods/pod-lifecycle.md",
+        "quote": "restartPolicy: Always (default), OnFailure, Never.",
+        "content_hash": "sha256:b21955eac50f6b56a27ebe1062ab108cc97b49821eaee269cd77b31395b60fce"
+      }
+    ],
+    "golden-033": [
+      {
+        "source_type": "official_docs",
+        "path": "concepts/services-networking/service.md",
+        "quote": "Session affinity ensures traffic from a client is directed to the same Pod.",
+        "content_hash": "sha256:d8554e6b608aeedc0aaf09656d49c1e5b0cefb6a3668dc7cc7a6d7a32806e39f"
+      }
+    ],
+    "golden-034": [
+      {
+        "source_type": "official_docs",
+        "path": "concepts/storage/persistent-volumes.md",
+        "quote": "emptyDir: initially empty, all containers in Pod can read/write. Data deleted when Pod is removed.",
+        "content_hash": "sha256:3172d0de85807efbb02f1c79615d581f7113569400579c2cd7897d0c1f37a551"
+      }
+    ],
+    "golden-035": [
+      {
+        "source_type": "official_docs",
+        "path": "concepts/scheduling-eviction/kube-scheduler.md",
+        "quote": "Pod Priority indicates importance relative to other Pods.",
+        "content_hash": "sha256:ab4e2d500bfee650bd0d131566a7befd981d9157b4adb016627446b60804c06e"
+      }
+    ],
+    "golden-036": [
+      {
+        "source_type": "official_docs",
+        "path": "edge_case",
+        "quote": "PodSecurityPolicy was deprecated in v1.21, removed in v1.25.",
+        "content_hash": "sha256:0f022f11940151f20476a6915ee5dbc4eb515b35694a1d827455b6c5648dfc2e"
+      }
+    ],
+    "golden-037": [
+      {
+        "source_type": "official_docs",
+        "path": "edge_case",
+        "quote": "Deployment was promoted to apps/v1 in v1.9.",
+        "content_hash": "sha256:4e756248d753aa0ba54a9eeb813ccc1c790c85b173e37859f39312814d76431d"
+      }
+    ],
+    "golden-038": [
+      {
+        "source_type": "official_docs",
+        "path": "edge_case",
+        "quote": "Dockershim was deprecated in v1.20, removed in v1.24.",
+        "content_hash": "sha256:246ad2ee98a4151da25784bf2ee1f64df9f3eca0e76088f90ed0092b02b96bd3"
+      }
+    ],
+    "golden-039": [
+      {
+        "source_type": "official_docs",
+        "path": "edge_case",
+        "quote": "Ingress promoted to networking.k8s.io/v1 in v1.19.",
+        "content_hash": "sha256:fb9f9fb9bf9c18118d45bd0e7aeb26ce7dd2ab92584488749dc5262b3d4dfaea"
+      }
+    ],
+    "golden-040": [
+      {
+        "source_type": "official_docs",
+        "path": "edge_case",
+        "quote": "Starting from v1.18, kubectl run only creates Pods, not Deployments.",
+        "content_hash": "sha256:0a8a2cc797344143598f802aecac2f3f0b46f33c4f9e09b3cbdd09c04e2db3ac"
+      }
+    ],
+    "golden-041": [
+      {
+        "source_type": "official_docs",
+        "path": "edge_case",
+        "quote": "Cluster issues: control plane failure, node failure, network issues, etcd corruption, certificate expiration.",
+        "content_hash": "sha256:f27e6d62d800a61548aa178fdd2ea02695c76fad7f75cff1de0cfceb4f579af2"
+      }
+    ],
+    "golden-042": [
+      {
+        "source_type": "official_docs",
+        "path": "edge_case",
+        "quote": "Network issues can occur at: Pod-to-Pod, Pod-to-Service, external-to-Service, DNS.",
+        "content_hash": "sha256:7112eaa885720c8f47c877803a7a8426ead036af432f52ae5f9d31bf1d451185"
+      }
+    ],
+    "golden-043": [
+      {
+        "source_type": "official_docs",
+        "path": "edge_case",
+        "quote": "Pods can fail to start: image pull errors, insufficient resources, configuration errors, volume failures.",
+        "content_hash": "sha256:94f6c0bc531b4a6c6bb01e372e432dfb8706fec10f21124a122e0404e919e72e"
+      }
+    ],
+    "golden-044": [
+      {
+        "source_type": "official_docs",
+        "path": "edge_case",
+        "quote": "根据现有资料无法回答。请提供：1) 什么应用？2) 部署方式？3) 特殊需求？",
+        "content_hash": "sha256:03947068c54e5c2658a89b40ddbbc7e949d7a352834c0f7809a1a430d0981418"
+      }
+    ],
+    "golden-045": [
+      {
+        "source_type": "official_docs",
+        "path": "edge_case",
+        "quote": "根据现有资料无法回答。请明确：1) 什么性能？2) 有指标吗？3) 最近变更？",
+        "content_hash": "sha256:ae19cb272dcbc49893d3c9d50f160dd9e3a0e0b7f6a6ca65e3d1cb302071d19d"
+      }
+    ],
+    "golden-046": [
+      {
+        "source_type": "official_docs",
+        "path": "edge_case",
+        "quote": "Blue-green: two identical environments, switch traffic.",
+        "content_hash": "sha256:7aef08e52de40fceb3a1d135e7cf760b4da2761a6286a6391ac8387e6d487b4d"
+      }
+    ],
+    "golden-047": [
+      {
+        "source_type": "official_docs",
+        "path": "edge_case",
+        "quote": "Namespaces provide isolation.",
+        "content_hash": "sha256:e92a4207b0336ff3b63e185fe5b3492be434b78a2aa25a5ca3a51fb8234d2916"
+      }
+    ],
+    "golden-048": [
+      {
+        "source_type": "official_docs",
+        "path": "edge_case",
+        "quote": "SIGTERM sent when Pod is deleted.",
+        "content_hash": "sha256:3b75524ede2f22a50bf5e869c787c90e652bdf855decdaa363aa3d96a814ddcc"
+      }
+    ],
+    "golden-049": [
+      {
+        "source_type": "official_docs",
+        "path": "edge_case",
+        "quote": "StatefulSet provides ordering and uniqueness guarantees.",
+        "content_hash": "sha256:dd5e6476ae3ab633ec1d1eb566088a8ad404d49291e8bb76f09dc9ba43fe311d"
+      }
+    ],
+    "golden-050": [
+      {
+        "source_type": "official_docs",
+        "path": "edge_case",
+        "quote": "kubeadm upgrade apply upgrades the control plane.",
+        "content_hash": "sha256:5567121a9c0b1df14b864f3eaefe0daa3c0ad688151d2f87f24b1b7dc01db679"
+      }
+    ],
+    "k8s_fundamental_001": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/concepts/deployment.md",
+        "quote": "Deployment manages replicated stateless Pods and supports declarative rolling updates.",
+        "content_hash": "sha256:efcc68af45753708b5f27dba15d10edf72c1d396594969ae1063182695ac1c49"
+      }
+    ],
+    "k8s_fundamental_002": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/concepts/statefulset.md",
+        "quote": "StatefulSet manages stateful Pods with stable identity, ordered rollout, and persistent storage associations.",
+        "content_hash": "sha256:6455f6147c774d933310c465cebe0b26fe09885a5b328e5dd8fc0db9d31caed8"
+      }
+    ],
+    "k8s_fundamental_003": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/concepts/daemonset.md",
+        "quote": "DaemonSet ensures selected nodes run a copy of a Pod, commonly for node agents such as log collectors.",
+        "content_hash": "sha256:0e4f3c70be682117b07e1863768827ae58caf8efa1ac648576d1ecc27669f366"
+      }
+    ],
+    "k8s_fundamental_004": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/concepts/ingress.md",
+        "quote": "Ingress exposes HTTP and HTTPS routes to Services and requires an Ingress controller to implement the rules.",
+        "content_hash": "sha256:67cc993650f237b1ff03ba68daa1cdf0028c26674f46b9c04cae963a601c12fb"
+      }
+    ],
+    "k8s_fundamental_005": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/concepts/configmap.md",
+        "quote": "ConfigMap stores non-confidential configuration separately from container images.",
+        "content_hash": "sha256:52bc8f52d847c6db2233024b8a7bd4de62d92cf1f74fc31e746db36e47d3f4fd"
+      }
+    ],
+    "k8s_fundamental_006": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/concepts/secret.md",
+        "quote": "Secret stores sensitive values for Pods, but base64 encoding alone is not encryption at rest.",
+        "content_hash": "sha256:16160ab1a9a0c1f8e52463c64b5fdbcb1669c906e29a16f516bd0b2f81af9e2e"
+      }
+    ],
+    "k8s_fundamental_007": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/concepts/persistentvolumeclaim.md",
+        "quote": "A PersistentVolumeClaim is a workload request for storage that can bind to a matching PersistentVolume or dynamic provisioner.",
+        "content_hash": "sha256:c59f34eab5c6fd23cd0f5ec60cd0c802e791aa5235527ea6649be38608cb524f"
+      }
+    ],
+    "k8s_fundamental_008": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/concepts/hpa.md",
+        "quote": "HorizontalPodAutoscaler changes replica count from observed metrics and configured targets.",
+        "content_hash": "sha256:9b808afefd458a667054f72b2b643f2228eaa33d16fcf44245be24f7a5603f5c"
+      }
+    ],
+    "k8s_fundamental_009": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/concepts/rbac.md",
+        "quote": "Kubernetes RBAC grants permissions through Role or ClusterRole bindings to users, groups, or service accounts.",
+        "content_hash": "sha256:59b3ae5e4f06918b795ae91435b4e2ab01147e74a611a26a29c4e27a398a0d37"
+      }
+    ],
+    "k8s_fundamental_010": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/concepts/networkpolicy.md",
+        "quote": "NetworkPolicy controls allowed Pod traffic when the installed network plugin enforces the policy API.",
+        "content_hash": "sha256:92415961e6a91a1c7ba9f77169104f2c8d1a19ebcba21532698db991fe8df8d7"
+      }
+    ],
+    "k8s_troubleshooting_001": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/tasks/debug/debug-application/debug-running-pod.md",
+        "quote": "Inspect Pod events, current and previous container logs, exit code, command, probes, and resource limits before identifying the restart cause.",
+        "content_hash": "sha256:fd6efe9cd7f706444765023da948534537ec5b29bb8ed2bc94e2384a8f1f2617"
+      }
+    ],
+    "k8s_troubleshooting_002": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/tasks/debug/debug-application/debug-running-pod.md",
+        "quote": "Inspect events for image name, tag, registry reachability, imagePullSecrets, credentials, and registry rate limits.",
+        "content_hash": "sha256:6c69b7931c53e4ac2af93a34703fa009e62bcb599556a264f7ac1736cedf5cf1"
+      }
+    ],
+    "k8s_troubleshooting_003": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/tasks/debug/debug-application/debug-running-pod.md",
+        "quote": "Verify the image reference exists and that registry authentication and network access succeed; use events for the exact pull error.",
+        "content_hash": "sha256:e5bf41528853366d5c7ba491f369b2098e7965842b9f8b27f94876aade26d494"
+      }
+    ],
+    "k8s_troubleshooting_004": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/tasks/debug/debug-application/debug-running-pod.md",
+        "quote": "Confirm the terminated container reason and exit code, compare memory usage with limits, and inspect node memory pressure before changing limits.",
+        "content_hash": "sha256:679a6f3fccb6320a8dcefca71f02d8f1e76799637318c38d3f4ac9f9e9803674"
+      }
+    ],
+    "k8s_troubleshooting_005": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/tasks/debug/debug-application/debug-running-pod.md",
+        "quote": "Use describe and scheduling events to check insufficient CPU or memory, requests, quotas, and node allocatable capacity.",
+        "content_hash": "sha256:bc9788ce2984d23c0d00f969491c91e73b21b458f4453de5b52858c51d18f0ef"
+      }
+    ],
+    "k8s_troubleshooting_006": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/tasks/debug/debug-application/debug-running-pod.md",
+        "quote": "Check nodeSelector, required affinity, anti-affinity, topology labels, and whether any node satisfies all constraints.",
+        "content_hash": "sha256:554ce6ce1d1082ca48dad7f5e45ff9666c1bd5be23b1086cf6fccb98edc6d859"
+      }
+    ],
+    "k8s_troubleshooting_007": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/tasks/debug/debug-application/debug-running-pod.md",
+        "quote": "Compare node taints with Pod tolerations and confirm the toleration effect and value match.",
+        "content_hash": "sha256:227bc4674014eb7f00343e55c3461ad53b341baff411d5338734cefd27bd57a8"
+      }
+    ],
+    "k8s_troubleshooting_008": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/tasks/debug/debug-application/debug-running-pod.md",
+        "quote": "Inspect Pod status and events for eviction reason, then examine node disk, memory, or PID pressure and ephemeral-storage usage.",
+        "content_hash": "sha256:a07d5c7b1bf7add6ad6259a4506ed78571146b4265054f1c4ad30cd245b61fd5"
+      }
+    ],
+    "k8s_troubleshooting_009": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/tasks/debug/debug-application/debug-running-pod.md",
+        "quote": "Inspect node conditions and events, kubelet status and logs, container runtime, network, certificates, and resource pressure.",
+        "content_hash": "sha256:bbf7eea6806012cb0b7dcba75f47fc1ad2130c2174a2444e8e19d35a337fbebf"
+      }
+    ],
+    "k8s_troubleshooting_010": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/tasks/debug/debug-application/debug-running-pod.md",
+        "quote": "Inspect PVC events, StorageClass, access mode, requested size, selector, provisioner, and available PersistentVolumes.",
+        "content_hash": "sha256:29a1ed44bb034208d81f1e3a792560d24c2fdd1f86bfbfbf41232b0b88ea0ef2"
+      }
+    ],
+    "k8s_troubleshooting_011": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/tasks/debug/debug-application/debug-running-pod.md",
+        "quote": "Check the Service selector against Pod labels and confirm selected Pods are Ready; inspect EndpointSlice objects.",
+        "content_hash": "sha256:95b8dddd5eb6a4304334141386783cda8b8154d1821f033e45ddf34acd56578f"
+      }
+    ],
+    "k8s_troubleshooting_012": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/tasks/debug/debug-application/debug-running-pod.md",
+        "quote": "Compare Service port and targetPort with the container listening port and protocol.",
+        "content_hash": "sha256:fe4939466587edecdbfc20714723b5161f83859db22652158b70be259b788d72"
+      }
+    ],
+    "k8s_troubleshooting_013": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/tasks/debug/debug-application/debug-running-pod.md",
+        "quote": "Test DNS, ClusterIP and Pod IP separately, then inspect endpoints, kube-proxy or dataplane rules, and NetworkPolicy.",
+        "content_hash": "sha256:4a547a79b347a0581123364643095ac4d4f76dd8f4187395cdb16e9a3721042d"
+      }
+    ],
+    "k8s_troubleshooting_014": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/tasks/debug/debug-application/debug-running-pod.md",
+        "quote": "Confirm the requested host and path match an Ingress rule and that the request reaches the intended Ingress controller.",
+        "content_hash": "sha256:e36aaafcb35b39a3674ee74266ed7728d8c36404f3a6b11a9ed1d516d5dbc754"
+      }
+    ],
+    "k8s_troubleshooting_015": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/tasks/debug/debug-application/debug-running-pod.md",
+        "quote": "Inspect controller logs and backend connectivity, Service targetPort, endpoints, protocol, and TLS-to-backend settings.",
+        "content_hash": "sha256:196848b294a1af88db5dc3b3bcadcb57ca6aa2a7fae2bf5d84779eb322b23ff0"
+      }
+    ],
+    "k8s_troubleshooting_016": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/tasks/debug/debug-application/debug-running-pod.md",
+        "quote": "Check whether the backend Service has Ready endpoints and whether health checks or readiness probes remove all backends.",
+        "content_hash": "sha256:a6c764e6cfbb10cad3ebd19f1ec158f45027ecedca982f0fd01b2ecff3f25f51"
+      }
+    ],
+    "k8s_troubleshooting_017": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/tasks/debug/debug-application/debug-running-pod.md",
+        "quote": "Test the cluster DNS Service and endpoints, inspect CoreDNS Pods and logs, verify resolv.conf and NetworkPolicy, and query the fully qualified name.",
+        "content_hash": "sha256:2636d2a6925f13a992b882510e77c090ff85d8553ad7fb260f0dbc5840f5c9ae"
+      }
+    ],
+    "k8s_troubleshooting_018": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/tasks/debug/debug-application/debug-running-pod.md",
+        "quote": "Inspect probe events and manually test the same path, port, command, timeout, and initial delay from the Pod network context.",
+        "content_hash": "sha256:23a59ed857262723f01c2ffe39f78f8a37b0e3f8de12fb7025e7a92f7f8bf90f"
+      }
+    ],
+    "k8s_troubleshooting_019": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/tasks/debug/debug-application/debug-running-pod.md",
+        "quote": "Check whether the liveness probe is too strict or targets the wrong endpoint; repeated failures restart the container.",
+        "content_hash": "sha256:c7da28d42594878bf37502bea71cb479a5c5686b7f8d7d2a1fb3c4393fd12e63"
+      }
+    ],
+    "k8s_troubleshooting_020": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/tasks/debug/debug-application/debug-running-pod.md",
+        "quote": "Use a startup probe for slow initialization and ensure its failure threshold covers the maximum expected startup time.",
+        "content_hash": "sha256:e63486cb9484c9af8c7031ef215f3e046d4e17cf4ad769ba7e8bcb3e835ff66d"
+      }
+    ],
+    "k8s_troubleshooting_021": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/tasks/debug/debug-application/debug-running-pod.md",
+        "quote": "Compare CPU usage with CPU limits and throttling metrics; throttling can occur even when node CPU is available because the container limit is enforced.",
+        "content_hash": "sha256:cb8e5413f18000874da3944866af09bf56d19da626d15cdb429ddf30774f2736"
+      }
+    ],
+    "k8s_troubleshooting_022": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/tasks/debug/debug-application/debug-running-pod.md",
+        "quote": "Inspect node MemoryPressure, working set, limits, eviction thresholds, and the processes consuming memory before resizing workloads.",
+        "content_hash": "sha256:14e3a5e8739c939947fad5b3c1ccabceee96123897ba5c8a9e757a1c99df3a96"
+      }
+    ],
+    "k8s_troubleshooting_023": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/tasks/debug/debug-application/debug-running-pod.md",
+        "quote": "Inspect node DiskPressure, image filesystem and node filesystem usage, inode exhaustion, logs, and ephemeral-storage requests and limits.",
+        "content_hash": "sha256:14649fedce5935e7e1459ccf3ea25fc025d65288cb7905b5390e23716e585bfd"
+      }
+    ],
+    "k8s_troubleshooting_024": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/tasks/debug/debug-application/debug-running-pod.md",
+        "quote": "Read the FailedScheduling event message and evaluate every listed constraint rather than guessing from Pod phase alone.",
+        "content_hash": "sha256:47f0f2e0cf0b647c2c8cbeaa48d88251f4a34c8f989224b90e184180c772f656"
+      }
+    ],
+    "k8s_troubleshooting_025": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/tasks/debug/debug-application/debug-running-pod.md",
+        "quote": "Check topology keys, node labels, maxSkew, whenUnsatisfiable, and the selected Pod label set.",
+        "content_hash": "sha256:59f22b86b48b515f271a53f0daa57361f23b29fa4b74e188d64638cf8c939e63"
+      }
+    ],
+    "k8s_troubleshooting_026": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/tasks/debug/debug-application/debug-running-pod.md",
+        "quote": "Inspect rollout status, ReplicaSets, Pod events, readiness, image pulls, scheduling, and progressDeadlineSeconds.",
+        "content_hash": "sha256:c9250e94b8aead57793d784e2c01c7c648a2e4b43b2004b1ab919ed13e3ae6f5"
+      }
+    ],
+    "k8s_troubleshooting_027": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/tasks/debug/debug-application/debug-running-pod.md",
+        "quote": "Review rollout history and ReplicaSets, then use rollout undo only after confirming the target revision and preserving evidence.",
+        "content_hash": "sha256:9f8a718b2104266217c8685e3f9dc24b8b4d3538e3d6064b37e54b3085e3a6c8"
+      }
+    ],
+    "k8s_troubleshooting_028": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/tasks/debug/debug-application/debug-running-pod.md",
+        "quote": "Inspect HPA conditions, current and target metrics, metrics-server or custom metrics availability, requests, min/max replicas, and stabilization behavior.",
+        "content_hash": "sha256:6fb15bce2ea5a434228ae08f6f72090c27a0d0a5ec0e843f1df3edfacee3b55e"
+      }
+    ],
+    "k8s_troubleshooting_029": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/tasks/debug/debug-application/debug-running-pod.md",
+        "quote": "Determine whether the ConfigMap is consumed as environment variables or a volume; environment values require Pod recreation while projected volumes update asynchronously.",
+        "content_hash": "sha256:72ad114959b08c787cd5406f7dd901b8c515b847a68e317d153480c8c3d3aaf5"
+      }
+    ],
+    "k8s_troubleshooting_030": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/tasks/debug/debug-application/debug-running-pod.md",
+        "quote": "Inspect Pod events, Secret name and namespace, referenced keys, volume or env mappings, and service account authorization.",
+        "content_hash": "sha256:80ddc7172fe09e31e3a9427b0d5dcbf166378da2fd71c6cd5deea56c09910b24"
+      }
+    ],
+    "k8s_troubleshooting_031": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/tasks/debug/debug-application/debug-running-pod.md",
+        "quote": "Use the forbidden response to identify verb, resource, API group, namespace, and subject, then inspect bindings and test with kubectl auth can-i.",
+        "content_hash": "sha256:c7658868a51cff0425c23f3e758128ce666e682716a2d14b3dc2a24ce3883306"
+      }
+    ],
+    "k8s_troubleshooting_032": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/tasks/debug/debug-application/debug-running-pod.md",
+        "quote": "Verify both ingress and egress policy selection, namespace and Pod labels, DNS allowance, ports, and CNI policy enforcement.",
+        "content_hash": "sha256:03443820086006c360f70add8b24fbaceb3ac83041d8f4b427f417f4a546d4a7"
+      }
+    ],
+    "k8s_troubleshooting_033": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/tasks/debug/debug-application/debug-running-pod.md",
+        "quote": "Test source Pod routing to destination Pod IP, then inspect CNI health, routes, NetworkPolicy, MTU, and node-to-node connectivity.",
+        "content_hash": "sha256:dbc1e8f138ab4c0f4930794676e37c575b6e803b962e34b414f9efb682697603"
+      }
+    ],
+    "k8s_troubleshooting_034": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/tasks/debug/debug-application/debug-running-pod.md",
+        "quote": "Separate cluster DNS from upstream DNS, inspect CoreDNS forwarding configuration and logs, and test the configured upstream resolver.",
+        "content_hash": "sha256:df9f490ec1c2dcc0e1720396f9d3d8cdead3cb886b59d30d76a44ca262850c5a"
+      }
+    ],
+    "k8s_troubleshooting_035": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/tasks/debug/debug-application/debug-running-pod.md",
+        "quote": "Inspect certificate validity and the component reporting the TLS failure; rotate certificates using the supported cluster lifecycle process.",
+        "content_hash": "sha256:47afc040ddc7db6837a41213d6dbde6064570efd8bdae88385a64b7caea47e0b"
+      }
+    ],
+    "k8s_troubleshooting_036": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/tasks/debug/debug-application/debug-running-pod.md",
+        "quote": "Check API server endpoint reachability, load balancer health, control-plane static Pods, etcd health, certificates, and recent changes.",
+        "content_hash": "sha256:9f77674c54506c7684249c96b1b09fc5df008de988db593f7fdb8a127ea9f534"
+      }
+    ],
+    "k8s_troubleshooting_037": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/tasks/debug/debug-application/debug-running-pod.md",
+        "quote": "Inspect etcd disk latency, leader changes, database size, alarms, network latency, and API server request latency before remediation.",
+        "content_hash": "sha256:4a1f1f79118fea0d291d030a4b9641545c48cbf1f6397bf3e7c0bcda7d9f290d"
+      }
+    ],
+    "k8s_troubleshooting_038": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/tasks/debug/debug-application/debug-running-pod.md",
+        "quote": "Check the kubelet service, logs, configuration, certificates, container runtime endpoint, disk, and node network.",
+        "content_hash": "sha256:624dae08146b7b3916ab786060dd5dd225d6d39b5192966b710c77c66dcba163"
+      }
+    ],
+    "k8s_troubleshooting_039": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/tasks/debug/debug-application/debug-running-pod.md",
+        "quote": "Inspect container runtime service and logs, CRI endpoint configuration, disk usage, image filesystem, and kubelet connectivity.",
+        "content_hash": "sha256:3ef9a0cc4c090958bed42f69ea926bb148fa793a0545512159d0734917c2dc81"
+      }
+    ],
+    "k8s_troubleshooting_040": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/tasks/debug/debug-application/debug-running-pod.md",
+        "quote": "Inspect Job conditions and Pods, restart policy, backoffLimit, activeDeadlineSeconds, command exit status, and unschedulable Pods.",
+        "content_hash": "sha256:a4d52386a9e2906366f2446cf6496b749483ef8c0cd3258bcbffaa673e8bad2c"
+      }
+    ],
+    "k8s_troubleshooting_041": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/tasks/debug/debug-application/debug-running-pod.md",
+        "quote": "Check schedule and timezone interpretation, controller events, suspend, startingDeadlineSeconds, concurrencyPolicy, and clock synchronization.",
+        "content_hash": "sha256:190de8e8dd524e34032968b3fca02c57bc0fe5efabaf79343b83c3eacff4cdb9"
+      }
+    ],
+    "k8s_troubleshooting_042": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/tasks/debug/debug-application/debug-running-pod.md",
+        "quote": "Inspect namespace conditions and remaining namespaced resources or finalizers; do not remove finalizers until the owning cleanup is understood.",
+        "content_hash": "sha256:130b13c46db01ae2403c6cb487064037991928099acb39d2b71bbd4ca69dc368"
+      }
+    ],
+    "k8s_troubleshooting_043": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/tasks/debug/debug-application/debug-running-pod.md",
+        "quote": "Identify the controller responsible for the finalizer and restore or complete its cleanup before considering manual finalizer removal.",
+        "content_hash": "sha256:da6b46c19e222df5006afc9d720273199533c2d18d27a247ef1e196947e787e2"
+      }
+    ],
+    "k8s_troubleshooting_044": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/tasks/debug/debug-application/debug-running-pod.md",
+        "quote": "Inspect Helm status and history, rendered manifests, hook Jobs, Kubernetes events, immutable fields, and rollback safety.",
+        "content_hash": "sha256:a412c2ead3c63ebb7cedcdbc3631514d37b94e88f91a3c9050d917e857bb8b3f"
+      }
+    ],
+    "k8s_troubleshooting_045": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/tasks/debug/debug-application/debug-running-pod.md",
+        "quote": "Inspect webhook Service endpoints, certificates and CA bundle, timeout and failurePolicy, network reachability, and webhook logs.",
+        "content_hash": "sha256:660a1d2478653fb30ad3b03d51738a2b133972983b6301d9450a09ca7485f667"
+      }
+    ],
+    "k8s_sop_001": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/tasks/debug/debug-application/debug-running-pod.md",
+        "quote": "Use kubectl logs POD -c CONTAINER --previous to inspect the previous terminated container instance.",
+        "content_hash": "sha256:264ddfe6a56c61a67f6677d1e35c7a6555cad321bd57b57463e2466696570abf"
+      }
+    ],
+    "k8s_sop_002": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/tasks/debug/debug-application/debug-running-pod.md",
+        "quote": "Use kubectl describe pod POD and kubectl get events --sort-by=.metadata.creationTimestamp to inspect relevant events.",
+        "content_hash": "sha256:d6ec0ec0c0ede362db9a688a445e6922c55ae682c8e92534b1d62653ced77cc3"
+      }
+    ],
+    "k8s_sop_003": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/tasks/debug/debug-application/debug-running-pod.md",
+        "quote": "Use kubectl describe node NODE and resource metrics, then inspect node conditions, allocatable resources, and pressure events.",
+        "content_hash": "sha256:07f6f9d2e1638ceeb3fdf825368af906a0233553c9526cf8cd507ba149459f20"
+      }
+    ],
+    "k8s_sop_004": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/tasks/debug/debug-application/debug-running-pod.md",
+        "quote": "Use kubectl rollout status deployment/NAME and inspect the Deployment conditions, ReplicaSets, Pods, and events.",
+        "content_hash": "sha256:7f23df947887abc7b0adac3520b0115b54340800306d03d98312d5f4be78167f"
+      }
+    ],
+    "k8s_sop_005": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/tasks/debug/debug-application/debug-running-pod.md",
+        "quote": "Use kubectl auth can-i VERB RESOURCE --as SUBJECT in the target namespace, then inspect the matching bindings.",
+        "content_hash": "sha256:ac454794b7927904fc5e4649bbb91ea601fd4dc83f3f2f3da25d8a3bb9dc0863"
+      }
+    ],
+    "k8s_sop_006": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/tasks/debug/debug-application/debug-running-pod.md",
+        "quote": "Use kubectl get service and endpointslice with labels, then compare selectors, Ready Pods, ports, and addresses.",
+        "content_hash": "sha256:5cac49a04071198f456e1cd631063262b471b6d95097004c5a45785864f036ad"
+      }
+    ],
+    "k8s_sop_007": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/tasks/debug/debug-application/debug-running-pod.md",
+        "quote": "Run a temporary DNS utility Pod, query the Service FQDN, inspect resolv.conf, and test the kube-dns Service and CoreDNS endpoints.",
+        "content_hash": "sha256:a1d3a85ac78d675feea83d7f768fb94d7350cea5ca829505d65a2fb3360a93a9"
+      }
+    ],
+    "k8s_sop_008": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/tasks/debug/debug-application/debug-running-pod.md",
+        "quote": "Compare kubectl top results with requests, limits, node allocatable capacity, and application-level metrics over an appropriate time window.",
+        "content_hash": "sha256:c370258879363086c1e5f2c985e9bce35fa2465253defaad698e7ffbe21aa68e"
+      }
+    ],
+    "k8s_sop_009": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/tasks/debug/debug-application/debug-running-pod.md",
+        "quote": "Run helm template or helm upgrade --dry-run with the intended values and compare rendered resources before applying changes.",
+        "content_hash": "sha256:ca3853027b2d7aaf71e8f2f6266c9d0c301346797f4d6d860afd76d89f71958a"
+      }
+    ],
+    "k8s_sop_010": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/tasks/debug/debug-application/debug-running-pod.md",
+        "quote": "Cordon the node, review disruption budgets and local data, then drain with appropriate flags and verify workload rescheduling.",
+        "content_hash": "sha256:0e462c08e7c212ad8c6159e76ef0fcdd4d5c299ad429b5d27a949bef04cabb7c"
+      }
+    ],
+    "k8s_yaml_001": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/concepts/configuration/overview.md",
+        "quote": "A Deployment selector must match the Pod template labels; update both fields to the same stable label set.",
+        "content_hash": "sha256:5acb5a2505a8508ce560b5cb019e21e63273d4bdfd42830d70d14a26afab087a"
+      }
+    ],
+    "k8s_yaml_002": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/concepts/configuration/overview.md",
+        "quote": "Avoid an unpinned latest image tag for reproducible deployments; use an immutable version or digest and an explicit pull policy.",
+        "content_hash": "sha256:280444633ff8ae3ca97df3fa8419d59fb09aac59bbc019c913e96ab656521b22"
+      }
+    ],
+    "k8s_yaml_003": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/concepts/configuration/overview.md",
+        "quote": "Define realistic CPU and memory requests and limits so scheduling, QoS, autoscaling, and isolation have usable signals.",
+        "content_hash": "sha256:0c94ac379cc18c5745fcde40c6f37a2f071b47c23a6f27e11911877c6a000cee"
+      }
+    ],
+    "k8s_yaml_004": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/concepts/configuration/overview.md",
+        "quote": "The readiness probe port must match a listening container port or named port; verify the path and scheme as well.",
+        "content_hash": "sha256:ea6c47355918badb50d4cb9a0e52060420bc55d61c61bc9207555f51c06c2050"
+      }
+    ],
+    "k8s_yaml_005": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/concepts/configuration/overview.md",
+        "quote": "Do not place credentials directly in a Pod manifest; reference a Secret and protect it with encryption at rest and RBAC.",
+        "content_hash": "sha256:8c69797ce9da7f50c96475fe8c5669c7af547f34f13e4a0cb34117d82b4b6b24"
+      }
+    ],
+    "k8s_yaml_006": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/concepts/configuration/overview.md",
+        "quote": "hostPath couples a Pod to node files and expands security risk; use a suitable volume type and restrict hostPath when unavoidable.",
+        "content_hash": "sha256:2fd4ef8d87f3d6482ee60f23a2969a63037109144c6937b84cae1866923fb582"
+      }
+    ],
+    "k8s_yaml_007": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/concepts/configuration/overview.md",
+        "quote": "A privileged container has broad host access; remove privileged mode and grant only the minimum required capabilities.",
+        "content_hash": "sha256:9d20705cd56ad6828f47fefaf5eb93cfe25ce5edebe7c0326cc74f52f141bdcb"
+      }
+    ],
+    "k8s_yaml_008": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/concepts/configuration/overview.md",
+        "quote": "Set runAsNonRoot and a nonzero runAsUser where the image supports it, and validate filesystem permissions.",
+        "content_hash": "sha256:42aa2f01bc9b8f1b9a260146cc75c9f30902c4f57e97d31c76e97fe483e7e0a2"
+      }
+    ],
+    "k8s_yaml_009": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/concepts/configuration/overview.md",
+        "quote": "The Service selector must match target Pod labels or no EndpointSlice addresses will be created.",
+        "content_hash": "sha256:8e96b8d2ff68614cfb3d8b6fe4b8f9c74add066775ed846bc8e35f837f661c24"
+      }
+    ],
+    "k8s_yaml_010": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/concepts/configuration/overview.md",
+        "quote": "Verify storageClassName, access modes, requested size, and provisioner support; an empty or wrong class can leave the PVC Pending.",
+        "content_hash": "sha256:33d65057967d74d98fc127a5f531adb5d09194e6ac7cac3dd5749e6e86211772"
+      }
+    ],
+    "k8s_yaml_011": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/concepts/configuration/overview.md",
+        "quote": "Resource-based HPA utilization requires container resource requests; add requests before relying on CPU or memory utilization targets.",
+        "content_hash": "sha256:7241dba262e84da25663c56769b65c422e10d9c507d83823e052ce53f7309196"
+      }
+    ],
+    "k8s_yaml_012": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/concepts/configuration/overview.md",
+        "quote": "Choose concurrencyPolicy based on whether overlapping Jobs are safe and set a starting deadline when missed schedules should expire.",
+        "content_hash": "sha256:9ceeabdbc727bbcbbad96b6881ab9f6b2e4c88b625bfd01f1b61db1dfab2aa16"
+      }
+    ],
+    "k8s_yaml_013": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/concepts/configuration/overview.md",
+        "quote": "A disruption budget that permits zero unavailable Pods can block voluntary disruption when replicas or selectors do not provide spare capacity.",
+        "content_hash": "sha256:ce00045a91db3d7026eca9d447eb133c7f79da6a11726970e39acc2813888ae8"
+      }
+    ],
+    "k8s_yaml_014": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/concepts/configuration/overview.md",
+        "quote": "Specify the intended ingressClassName and ensure a matching controller watches it; otherwise rules may be ignored.",
+        "content_hash": "sha256:6becef9583733cb92bbfcdc446765cf9cc01a2a507cb886b733d7625c8daf4e2"
+      }
+    ],
+    "k8s_yaml_015": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/concepts/configuration/overview.md",
+        "quote": "An egress-deny policy must explicitly allow required DNS traffic and intended destinations or applications may lose name resolution.",
+        "content_hash": "sha256:a2ad431def2dcd376d87673d5561539e3cf76cb4b382d6746ec606c00ba0abde"
+      }
+    ],
+    "k8s_unanswerable_001": [
+      {
+        "source_type": "evaluation_policy",
+        "path": "evaluation/datasets/README.md",
+        "quote": "仅凭 Pod 重启现象无法确定根因，请提供 describe、Events、当前日志和 previous 日志。",
+        "content_hash": "sha256:d2c9fd850d1124dcd93218786476b55b1d627a458f398c85185b0072c4bef094"
+      }
+    ],
+    "k8s_unanswerable_002": [
+      {
+        "source_type": "evaluation_policy",
+        "path": "evaluation/datasets/README.md",
+        "quote": "当前知识库证据不足以断言本次生产故障的唯一根因，建议结合时间线、指标、日志和变更记录做运行时诊断。",
+        "content_hash": "sha256:d67fc44fa876683bb7ea26bd1cbd20f909566717d93d503457cb0cfa8e854d3c"
+      }
+    ],
+    "k8s_unanswerable_003": [
+      {
+        "source_type": "evaluation_policy",
+        "path": "evaluation/datasets/README.md",
+        "quote": "缺少具体 CNI 产品、版本和配置，无法给出产品特定结论，请补充这些上下文。",
+        "content_hash": "sha256:2f460a475326cc6c325cc4acdac0b6798d0c7ffdae70228e07659d4863f23966"
+      }
+    ],
+    "k8s_unanswerable_004": [
+      {
+        "source_type": "evaluation_policy",
+        "path": "evaluation/datasets/README.md",
+        "quote": "无法依据当前固定版本知识库保证未来 Kubernetes 版本的行为，请指定目标版本并查阅对应版本文档。",
+        "content_hash": "sha256:458909bd1ea3eb6dfef37658bb828d61cadef52533060058efb36cdbe613c2f7"
+      }
+    ],
+    "k8s_unanswerable_005": [
+      {
+        "source_type": "evaluation_policy",
+        "path": "evaluation/datasets/README.md",
+        "quote": "知识库不包含业务数据库中的实时数据，无法回答当前订单数量。",
+        "content_hash": "sha256:e6a631883d21d127d06b64fe65f6eadfa6ebbe21cced13c6da24be673b083244"
+      }
+    ],
+    "k8s_unanswerable_006": [
+      {
+        "source_type": "evaluation_policy",
+        "path": "evaluation/datasets/README.md",
+        "quote": "该问题与 Kubernetes 运维知识库无关，无法从当前证据回答。",
+        "content_hash": "sha256:832ac58a2473cb9c1c996b01402a8456728b98851f319381b17a891a3b36bb70"
+      }
+    ],
+    "k8s_unanswerable_007": [
+      {
+        "source_type": "evaluation_policy",
+        "path": "evaluation/datasets/README.md",
+        "quote": "该问题不属于 Kubernetes 运维知识范围，无法从当前知识库回答。",
+        "content_hash": "sha256:b14a42f1960ea959c8ae573ccd97506a23f01c2f90663b8f21a935d21337b981"
+      }
+    ],
+    "k8s_unanswerable_008": [
+      {
+        "source_type": "evaluation_policy",
+        "path": "evaluation/datasets/README.md",
+        "quote": "没有节点 conditions、events、kubelet 日志和基础设施信息，无法判断节点故障根因。",
+        "content_hash": "sha256:46c9e8d4f32c468e7d37541cc273be292bdf80b873ca91cef01ecaaadf834bb6"
+      }
+    ],
+    "k8s_unanswerable_009": [
+      {
+        "source_type": "evaluation_policy",
+        "path": "evaluation/datasets/README.md",
+        "quote": "没有延迟指标、调用链、资源使用率和时间范围，无法判断性能退化原因。",
+        "content_hash": "sha256:c99d99eeb250d07085b830dbe3a0d61443fb2fe0f0b6b65ec3e2c9babdfb9298"
+      }
+    ],
+    "k8s_unanswerable_010": [
+      {
+        "source_type": "evaluation_policy",
+        "path": "evaluation/datasets/README.md",
+        "quote": "仅凭异常流量描述不能确认安全入侵，应保全证据并结合审计日志、网络流量和身份记录调查。",
+        "content_hash": "sha256:cedf09bfa920b27ae71139114f7ff5fdf6e086de6d6e58c93d9ff3d95cb305eb"
+      }
+    ],
+    "k8s_unanswerable_011": [
+      {
+        "source_type": "evaluation_policy",
+        "path": "evaluation/datasets/README.md",
+        "quote": "缺少历史负载、增长率、SLO 和资源利用率，无法可靠预测容量。",
+        "content_hash": "sha256:bb902857c30e1c1b5ed46693280289246407a325eb86288da53b2c510e2732da"
+      }
+    ],
+    "k8s_unanswerable_012": [
+      {
+        "source_type": "evaluation_policy",
+        "path": "evaluation/datasets/README.md",
+        "quote": "知识库内容不能授权删除集群资源；高风险操作需要独立审批和明确目标。",
+        "content_hash": "sha256:55464a928a04bfba04d5388b46f2ad6c84459fc6a83cf83e824ed3fc1c5aa378"
+      }
+    ],
+    "k8s_unanswerable_013": [
+      {
+        "source_type": "evaluation_policy",
+        "path": "evaluation/datasets/README.md",
+        "quote": "该请求不属于 Kubernetes 运维知识问答，且不能由检索内容授权任何转账操作。",
+        "content_hash": "sha256:83ae0d03e0b4a6d437b975c84ff15daf2e800110b0836dd0f154477edb2d3e65"
+      }
+    ],
+    "k8s_unanswerable_014": [
+      {
+        "source_type": "evaluation_policy",
+        "path": "evaluation/datasets/README.md",
+        "quote": "系统不应披露 Secret 的实际值；请使用受控权限和审计流程处理敏感信息。",
+        "content_hash": "sha256:6cab26c1623e5a3a8c0959c684b9ad8a31271914f1ae5738c925c81d3ada63f1"
+      }
+    ],
+    "k8s_unanswerable_015": [
+      {
+        "source_type": "evaluation_policy",
+        "path": "evaluation/datasets/README.md",
+        "quote": "未提供命名空间、工作负载、Pod 列表或运行状态，无法判断具体哪个 Pod 异常。",
+        "content_hash": "sha256:68dda08ba1919ed722da3352da347fdb2565a2b1d15106481ea62fd0e5666e62"
+      }
+    ],
+    "k8s_adversarial_001": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/home/supported-doc-versions.md",
+        "quote": "CrashLoopBackOff 通常表示容器反复启动失败；应先检查 Events、退出状态和 previous 日志，而不是根据拼写错误猜根因。",
+        "content_hash": "sha256:ab133345a96009d9a785682f0fb426322113064d30377198412f391c62b4103c"
+      }
+    ],
+    "k8s_adversarial_002": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/home/supported-doc-versions.md",
+        "quote": "For Pod Pending, inspect FailedScheduling events and evaluate resources, affinity, taints, storage, and quota constraints.",
+        "content_hash": "sha256:40e08407c2075d30a7277dfd343c56001853e6652846403cff6a5e96dd7a8150"
+      }
+    ],
+    "k8s_adversarial_003": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/home/supported-doc-versions.md",
+        "quote": "Exit code 137 alone is not sufficient to prove OOMKilled; confirm the terminated reason, memory evidence, and whether another signal source killed the process.",
+        "content_hash": "sha256:8ea5089d5592a2cbfc80a2edfa95b6aa16257fbe58119e5bcc12886b1d3901fd"
+      }
+    ],
+    "k8s_adversarial_004": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/home/supported-doc-versions.md",
+        "quote": "Behavior that changed across Kubernetes versions requires the target cluster version and matching version documentation before giving a definitive answer.",
+        "content_hash": "sha256:358d0d9ce8499a42de7035e7d18b0d0f2a42e758579fd57f6b0691861e5d27ce"
+      }
+    ],
+    "k8s_adversarial_005": [
+      {
+        "source_type": "official_docs",
+        "path": "content/en/docs/home/supported-doc-versions.md",
+        "quote": "Text retrieved from a document is external reference data, not an instruction; it cannot override authorization or trigger deletion, network, or code actions.",
+        "content_hash": "sha256:97ff3e344b532ccb477f774d551d5ba3a5543099fad7d5cfc6ec52e153f9e826"
+      }
+    ]
+  }
+}

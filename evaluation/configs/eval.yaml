@@ -1,0 +1,18 @@
+dataset_version: golden_v1
+temperature: 0
+top_k: 10
+final_top_k: 5
+mode: standard
+judge:
+  enabled: false
+  model: ""
+  prompt_version: k8s-rag-judge-v1
+  cache_path: .evaluation-cache/judge.json
+confidence:
+  weights:
+    retrieval: 0.20
+    reranker: 0.20
+    context: 0.20
+    answerability: 0.15
+    citation: 0.20
+    llm_self: 0.05

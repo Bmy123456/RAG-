@@ -1,3 +1,11 @@
+"""Legacy evaluation compatibility helpers.
+
+Canonical deterministic metrics live under the top-level ``evaluation``
+package. These helpers remain for older API payloads and are not used by the
+new CI runner.
+"""
+from __future__ import annotations
+
 """
 评估器 — 检索指标计算 + 评估器对齐。
 
@@ -14,8 +22,6 @@
 生成指标（faithfulness, context_recall, answer_relevancy）使用
 backend/evaluation/ragas_evaluator.py 的官方 RAGAS 库实现。
 """
-
-from __future__ import annotations
 
 import statistics
 from dataclasses import dataclass, field

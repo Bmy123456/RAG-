@@ -133,6 +133,64 @@ class EmbeddingCacheConfig(_CompatBaseModel):
 EMBEDDING_CACHE_CONFIG = EmbeddingCacheConfig()
 
 
+class RAGCacheConfig(_CompatBaseModel):
+    enabled: bool = Field(default_factory=lambda: os.getenv("RAG_CACHE_ENABLED", "true").lower() == "true")
+    backend: str = Field(default_factory=lambda: os.getenv("RAG_CACHE_BACKEND", "both"))
+    db_path: str = Field(default_factory=lambda: str(DATA_DIR / "rag_cache.db"))
+    answer_ttl_seconds: int = Field(default_factory=lambda: int(os.getenv("RAG_ANSWER_CACHE_TTL", "3600")), gt=0)
+    retrieval_ttl_seconds: int = Field(default_factory=lambda: int(os.getenv("RAG_RETRIEVAL_CACHE_TTL", "900")), gt=0)
+
+
+RAG_CACHE_CONFIG = RAGCacheConfig()
+
+
+class SemanticCacheConfig(_CompatBaseModel):
+    enabled: bool = Field(default_factory=lambda: os.getenv("SEMANTIC_CACHE_ENABLED", "true").lower() == "true")
+    db_path: str = Field(default_factory=lambda: os.getenv("SEMANTIC_CACHE_DB_PATH", str(DATA_DIR / "semantic_cache.db")))
+    threshold: float = Field(default_factory=lambda: float(os.getenv("SEMANTIC_CACHE_THRESHOLD", "0.92")), ge=0.0, le=1.0)
+    ttl_seconds: int = Field(default_factory=lambda: int(os.getenv("SEMANTIC_CACHE_TTL_SECONDS", "3600")), gt=0)
+    max_candidates: int = Field(default_factory=lambda: int(os.getenv("SEMANTIC_CACHE_MAX_CANDIDATES", "500")), ge=1, le=10000)
+
+
+SEMANTIC_CACHE_CONFIG = SemanticCacheConfig()
+
+
+class ObjectStorageConfig(_CompatBaseModel):
+    provider: str = Field(default_factory=lambda: os.getenv("OBJECT_STORAGE_PROVIDER", "filesystem"))
+    root: str = Field(default_factory=lambda: os.getenv("OBJECT_STORAGE_ROOT", str(RAW_DIR)))
+    bucket: str = Field(default_factory=lambda: os.getenv("OBJECT_STORAGE_BUCKET", ""))
+    prefix: str = Field(default_factory=lambda: os.getenv("OBJECT_STORAGE_PREFIX", "rag"))
+    endpoint_url: str = Field(default_factory=lambda: os.getenv("OBJECT_STORAGE_ENDPOINT", ""))
+    region: str = Field(default_factory=lambda: os.getenv("OBJECT_STORAGE_REGION", ""))
+    access_key: str = Field(default_factory=lambda: os.getenv("OBJECT_STORAGE_ACCESS_KEY", ""))
+    secret_key: str = Field(default_factory=lambda: os.getenv("OBJECT_STORAGE_SECRET_KEY", ""))
+    secure: bool = Field(default_factory=lambda: os.getenv("OBJECT_STORAGE_SECURE", "true").lower() == "true")
+
+
+OBJECT_STORAGE_CONFIG = ObjectStorageConfig()
+
+
+class AgenticRAGConfig(_CompatBaseModel):
+    enabled: bool = Field(default_factory=lambda: os.getenv("AGENTIC_RAG_ENABLED", "true").lower() == "true")
+    max_rounds: int = Field(default_factory=lambda: int(os.getenv("AGENT_MAX_ROUNDS", "4")), ge=1, le=10)
+    max_tool_calls: int = Field(default_factory=lambda: int(os.getenv("AGENT_MAX_TOOL_CALLS", "6")), ge=1, le=20)
+    timeout_seconds: int = Field(default_factory=lambda: int(os.getenv("AGENT_TIMEOUT_SECONDS", "45")), ge=5, le=300)
+    web_search_enabled: bool = Field(default_factory=lambda: os.getenv("WEB_SEARCH_ENABLED", "false").lower() == "true")
+    code_interpreter_enabled: bool = Field(default_factory=lambda: os.getenv("CODE_INTERPRETER_ENABLED", "false").lower() == "true")
+    tavily_api_key: str = Field(default_factory=lambda: os.getenv("TAVILY_API_KEY", ""))
+    web_search_timeout_seconds: int = Field(default_factory=lambda: int(os.getenv("WEB_SEARCH_TIMEOUT_SECONDS", "8")), ge=1, le=30)
+    web_search_max_results: int = Field(default_factory=lambda: int(os.getenv("WEB_SEARCH_MAX_RESULTS", "5")), ge=1, le=5)
+    e2b_api_key: str = Field(default_factory=lambda: os.getenv("E2B_API_KEY", ""))
+    e2b_template_id: str = Field(default_factory=lambda: os.getenv("E2B_TEMPLATE_ID", ""))
+    code_interpreter_timeout_seconds: int = Field(default_factory=lambda: int(os.getenv("CODE_INTERPRETER_TIMEOUT_SECONDS", "10")), ge=1, le=30)
+    code_interpreter_max_code_chars: int = Field(default_factory=lambda: int(os.getenv("CODE_INTERPRETER_MAX_CODE_CHARS", "12000")), ge=100)
+    code_interpreter_max_input_chars: int = Field(default_factory=lambda: int(os.getenv("CODE_INTERPRETER_MAX_INPUT_CHARS", "20000")), ge=100)
+    code_interpreter_max_output_chars: int = Field(default_factory=lambda: int(os.getenv("CODE_INTERPRETER_MAX_OUTPUT_CHARS", "16000")), ge=100)
+
+
+AGENTIC_RAG_CONFIG = AgenticRAGConfig()
+
+
 # ---------------------------------------------------------------------------
 # LLM 配置
 # ---------------------------------------------------------------------------
@@ -266,6 +324,17 @@ class AuthConfig(_CompatBaseModel):
 AUTH_CONFIG = AuthConfig()
 
 
+def validate_runtime_config(environment: str | None = None) -> None:
+    """Fail closed when production starts with development security defaults."""
+    active_environment = (environment or os.getenv("ENVIRONMENT", "development")).strip().lower()
+    if active_environment not in {"production", "prod"}:
+        return
+    if AUTH_CONFIG.secret_key in {"", "change-me-in-production"} or len(AUTH_CONFIG.secret_key) < 32:
+        raise RuntimeError("SECRET_KEY must be a unique value of at least 32 characters in production")
+    if CORS_ORIGINS == ["*"]:
+        raise RuntimeError("CORS_ORIGINS must explicitly list trusted origins in production")
+
+
 # ---------------------------------------------------------------------------
 # CORS 跨域配置
 # ---------------------------------------------------------------------------
@@ -282,6 +351,13 @@ CORS_ORIGINS: list[str] = (
 # ---------------------------------------------------------------------------
 
 MAX_UPLOAD_SIZE_MB = int(os.getenv("MAX_UPLOAD_SIZE_MB", "50"))
+
+DOCUMENT_SYNC_ENABLED = os.getenv("DOCUMENT_SYNC_ENABLED", "true").lower() == "true"
+DOCUMENT_SYNC_ALLOWED_ROOTS = [
+    item.strip() for item in os.getenv("DOCUMENT_SYNC_ALLOWED_ROOTS", str(RAW_DIR)).split(",") if item.strip()
+]
+DOCUMENT_SYNC_SCAN_INTERVAL_SECONDS = int(os.getenv("DOCUMENT_SYNC_SCAN_INTERVAL_SECONDS", "300"))
+DOCUMENT_SYNC_WEBHOOK_MAX_AGE_SECONDS = int(os.getenv("DOCUMENT_SYNC_WEBHOOK_MAX_AGE_SECONDS", "300"))
 
 
 # ---------------------------------------------------------------------------
@@ -300,58 +376,63 @@ QA_LOGGING_ENABLED = os.getenv("QA_LOGGING_ENABLED", "true").lower() == "true"
 
 
 # ---------------------------------------------------------------------------
-# 仪表盘告警阈值
-# ---------------------------------------------------------------------------
-
-class DashboardThresholds(_CompatBaseModel):
-    error_rate_warn: float = Field(default_factory=lambda: float(os.getenv("DASH_ERROR_RATE_WARN", "0.01")))
-    empty_retrieval_warn: float = Field(default_factory=lambda: float(os.getenv("DASH_EMPTY_RETRIEVAL_WARN", "0.15")))
-    faithfulness_warn: float = Field(default_factory=lambda: float(os.getenv("DASH_FAITHFULNESS_WARN", "0.80")))
-    faithfulness_crit: float = Field(default_factory=lambda: float(os.getenv("DASH_FAITHFULNESS_CRIT", "0.60")))
-    token_budget_daily: int = Field(default_factory=lambda: int(os.getenv("DASH_TOKEN_BUDGET", "500000")))
-    token_budget_warn: float = Field(default_factory=lambda: float(os.getenv("DASH_TOKEN_WARN", "0.80")))
-    latency_warn_ms: int = Field(default_factory=lambda: int(os.getenv("DASH_LATENCY_WARN_MS", "10000")))
-    dislike_rate_warn: float = Field(default_factory=lambda: float(os.getenv("DASH_DISLIKE_RATE_WARN", "0.30")))
-
-
-DASHBOARD_THRESHOLDS = DashboardThresholds()
-
-
-# ---------------------------------------------------------------------------
 # Langfuse 监控配置
 # ---------------------------------------------------------------------------
 
 class LangfuseConfig(_CompatBaseModel):
     enabled: bool = Field(default_factory=lambda: os.getenv("LANGFUSE_ENABLED", "true").lower() == "true")
-    mode: str = Field(default_factory=lambda: os.getenv("LANGFUSE_MODE", "local"))  # "local" / "langfuse"
     public_key: str = Field(default_factory=lambda: os.getenv("LANGFUSE_PUBLIC_KEY", ""))
     secret_key: str = Field(default_factory=lambda: os.getenv("LANGFUSE_SECRET_KEY", ""))
     host: str = Field(default_factory=lambda: os.getenv("LANGFUSE_HOST", "https://cloud.langfuse.com"))
-    db_path: str = Field(default_factory=lambda: str(DATA_DIR / "langfuse_traces.db"))
 
 
 LANGFUSE_CONFIG = LangfuseConfig()
 
 
+class ObservabilityConfig(_CompatBaseModel):
+    enabled: bool = Field(default_factory=lambda: os.getenv("OTEL_ENABLED", "true").lower() == "true")
+    required: bool = Field(default_factory=lambda: os.getenv("OTEL_REQUIRED", "false").lower() == "true")
+    service_name: str = Field(default_factory=lambda: os.getenv("OTEL_SERVICE_NAME", "rag-api"))
+    environment: str = Field(default_factory=lambda: os.getenv("ENVIRONMENT", "development"))
+    hash_key: str = Field(default_factory=lambda: os.getenv("OBSERVABILITY_HASH_KEY", ""))
+    encryption_key: str = Field(default_factory=lambda: os.getenv("OBSERVABILITY_ENCRYPTION_KEY", ""))
+    log_level: str = Field(default_factory=lambda: os.getenv("LOG_LEVEL", "INFO"))
+    sensitive_retention_days: int = Field(default_factory=lambda: int(os.getenv("OBSERVABILITY_SENSITIVE_RETENTION_DAYS", "30")), ge=1)
+    summary_retention_days: int = Field(default_factory=lambda: int(os.getenv("OBSERVABILITY_SUMMARY_RETENTION_DAYS", "90")), ge=1)
+    grafana_url: str = Field(default_factory=lambda: os.getenv("GRAFANA_PUBLIC_URL", "http://localhost:3000"))
+
+
+OBSERVABILITY_CONFIG = ObservabilityConfig()
+
+
+class TaskConfig(_CompatBaseModel):
+    enabled: bool = Field(default_factory=lambda: os.getenv("CELERY_ENABLED", "false").lower() == "true")
+    broker_url: str = Field(default_factory=lambda: os.getenv("CELERY_BROKER_URL", "redis://localhost:6379/1"))
+    result_backend: str = Field(default_factory=lambda: os.getenv("CELERY_RESULT_BACKEND", "redis://localhost:6379/2"))
+    always_eager: bool = Field(default_factory=lambda: os.getenv("CELERY_TASK_ALWAYS_EAGER", "false").lower() == "true")
+    ingestion_queue: str = Field(default_factory=lambda: os.getenv("CELERY_INGESTION_QUEUE", "ingestion"))
+    evaluation_queue: str = Field(default_factory=lambda: os.getenv("CELERY_EVALUATION_QUEUE", "evaluation"))
+    maintenance_queue: str = Field(default_factory=lambda: os.getenv("CELERY_MAINTENANCE_QUEUE", "maintenance"))
+
+
+TASK_CONFIG = TaskConfig()
+
+
 # ---------------------------------------------------------------------------
-# 告警配置
+# 业务可观测告警阈值（基础设施告警仍由 Prometheus/Alertmanager 管理）
 # ---------------------------------------------------------------------------
 
-class AlertingConfig(_CompatBaseModel):
-    # P0: Faithfulness
-    p0_faithfulness_threshold: float = Field(default_factory=lambda: float(os.getenv("ALERT_P0_FAITHFULNESS", "0.6")))
-    p0_consecutive_count: int = Field(default_factory=lambda: int(os.getenv("ALERT_P0_CONSECUTIVE", "3")))
-    # P1: Context Recall
-    p1_context_recall_threshold: float = Field(default_factory=lambda: float(os.getenv("ALERT_P1_RECALL", "0.5")))
-    # P2: Latency
-    p2_latency_p99_ms: float = Field(default_factory=lambda: float(os.getenv("ALERT_P2_LATENCY_MS", "5000")))
-    # P3: Token Budget
-    p3_daily_budget: int = Field(default_factory=lambda: int(os.getenv("ALERT_P3_DAILY_BUDGET", "500000")))
-    p3_warn_ratio: float = Field(default_factory=lambda: float(os.getenv("ALERT_P3_WARN_RATIO", "0.80")))
-    # 额外
-    error_rate_threshold: float = Field(default_factory=lambda: float(os.getenv("ALERT_ERROR_RATE", "0.05")))
-    empty_retrieval_threshold: float = Field(default_factory=lambda: float(os.getenv("ALERT_EMPTY_RETRIEVAL", "0.15")))
-    dislike_rate_threshold: float = Field(default_factory=lambda: float(os.getenv("ALERT_DISLIKE_RATE", "0.30")))
+class ObservabilityAlertThresholds(_CompatBaseModel):
+    error_rate: float = Field(default_factory=lambda: float(os.getenv("ALERT_ERROR_RATE", "0.05")))
+    empty_retrieval_rate: float = Field(default_factory=lambda: float(os.getenv("ALERT_EMPTY_RETRIEVAL", "0.15")))
+    faithfulness_warning: float = Field(default_factory=lambda: float(os.getenv("ALERT_FAITHFULNESS_WARN", "0.80")))
+    faithfulness_critical: float = Field(default_factory=lambda: float(os.getenv("ALERT_FAITHFULNESS_CRIT", "0.60")))
+    p95_latency_ms: float = Field(default_factory=lambda: float(os.getenv("ALERT_P95_LATENCY_MS", "10000")))
+    daily_token_budget: int = Field(default_factory=lambda: int(os.getenv("ALERT_DAILY_TOKEN_BUDGET", "500000")))
+    token_warning_ratio: float = Field(default_factory=lambda: float(os.getenv("ALERT_TOKEN_WARNING_RATIO", "0.80")))
+    dislike_rate: float = Field(default_factory=lambda: float(os.getenv("ALERT_DISLIKE_RATE", "0.30")))
+    minimum_feedback_count: int = Field(default_factory=lambda: int(os.getenv("ALERT_MIN_FEEDBACK_COUNT", "5")))
+    pending_feedback: int = Field(default_factory=lambda: int(os.getenv("ALERT_PENDING_FEEDBACK", "20")))
 
 
-ALERTING_CONFIG = AlertingConfig()
+OBSERVABILITY_ALERT_THRESHOLDS = ObservabilityAlertThresholds()

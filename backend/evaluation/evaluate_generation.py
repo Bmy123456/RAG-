@@ -1,3 +1,11 @@
+"""Legacy generation-evaluation compatibility layer.
+
+New offline evaluation runs must use ``evaluation.metrics.answer`` and the
+unified runner. This module remains only for existing API/task callers until
+their response contracts are migrated.
+"""
+from __future__ import annotations
+
 """
 离线生成评估：忠实度 (Faithfulness)、相关性 (Relevance)、BLEU。
 
@@ -16,8 +24,6 @@
   改进：faithfulness 使用 n-gram 级别匹配（替代纯 token 重叠）
 - **RAGAs LLM-as-judge**：通过 evaluate_generation_ragas 调用，精度高
 """
-
-from __future__ import annotations
 
 import re
 from collections import Counter

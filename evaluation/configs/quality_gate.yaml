@@ -1,0 +1,18 @@
+quality_gates:
+  recall@5:
+    min: 0.85
+  correctness:
+    min: 0.85
+  faithfulness:
+    min: 0.90
+  hallucination_rate:
+    max: 0.05
+  false_confident_rate:
+    max: 0.02
+  end_to_end_p95_ms:
+    max: 4000
+regression:
+  recall@5:
+    max_drop: 0.02
+  correctness:
+    max_drop: 0.02

@@ -45,8 +45,23 @@ def get_tokenizer(model: str = "gpt-4o"):
     """获取 tiktoken 编码器"""
     try:
         return tiktoken.encoding_for_model(model)
-    except KeyError:
-        return tiktoken.get_encoding(_DEFAULT_ENCODING)
+    except Exception:
+        try:
+            return tiktoken.get_encoding(_DEFAULT_ENCODING)
+        except Exception:
+            return _OfflineTokenizer()
+
+
+class _OfflineTokenizer:
+    """Deterministic fallback when tokenizer assets are unavailable offline."""
+
+    @staticmethod
+    def encode(text: str) -> list[int]:
+        return list((text or "").encode("utf-8"))
+
+    @staticmethod
+    def decode(tokens: list[int]) -> str:
+        return bytes(tokens).decode("utf-8", errors="ignore")
 
 
 def count_tokens(text: str, enc) -> int:
@@ -693,3 +708,192 @@ def _clean_chunk_boundary(text: str, is_start: bool = False) -> str:
                 text = text[cut + 1:].strip()
 
     return text
+
+
+# =============================================================================
+# Modular RAG — 分块策略注册
+# =============================================================================
+
+from backend.core.strategy_registry import BaseChunker, ChunkOutput, register_chunker
+
+
+class _FixedChunker(BaseChunker):
+    """固定长度分块策略。"""
+    strategy_name = "fixed"
+
+    def __init__(self, chunk_size: int = 512, chunk_overlap: int = 64, tokenizer_model: str = "gpt-4o"):
+        self._chunk_size = chunk_size
+        self._chunk_overlap = chunk_overlap
+        self._enc = get_tokenizer(tokenizer_model)
+
+    def chunk(self, text: str, pages=None) -> list[ChunkOutput]:
+        tcs = split_fixed(text, self._chunk_size, self._chunk_overlap, self._enc, pages)
+        return [ChunkOutput(tc.text, tc.start_char, tc.end_char,
+                           tc.section_title, tc.page) for tc in tcs]
+
+
+class _SemanticChunker(BaseChunker):
+    """语义分块策略。"""
+    strategy_name = "semantic"
+
+    def __init__(self, chunk_size: int = 512, chunk_overlap: int = 64, tokenizer_model: str = "gpt-4o"):
+        self._chunk_size = chunk_size
+        self._chunk_overlap = chunk_overlap
+        self._enc = get_tokenizer(tokenizer_model)
+
+    def chunk(self, text: str, pages=None) -> list[ChunkOutput]:
+        tcs = split_semantic(text, self._chunk_size, self._chunk_overlap, self._enc, pages)
+        return [ChunkOutput(tc.text, tc.start_char, tc.end_char,
+                           tc.section_title, tc.page) for tc in tcs]
+
+
+class _HierarchicalChunker(BaseChunker):
+    """层级分块策略（parent + child）。"""
+    strategy_name = "hierarchical"
+
+    def __init__(self, parent_chunk_size: int = 2048, child_chunk_size: int = 512,
+                 chunk_overlap: int = 64, tokenizer_model: str = "gpt-4o"):
+        self._parent_size = parent_chunk_size
+        self._child_size = child_chunk_size
+        self._overlap = chunk_overlap
+        self._enc = get_tokenizer(tokenizer_model)
+
+    def chunk(self, text: str, pages=None) -> list[ChunkOutput]:
+        parent_tc, child_tc = split_hierarchical(
+            text, self._parent_size, self._child_size, self._overlap, self._enc, pages,
+        )
+        result = []
+        for tc in parent_tc + child_tc:
+            result.append(ChunkOutput(tc.text, tc.start_char, tc.end_char,
+                                     tc.section_title, tc.page))
+        return result
+
+
+class _StructuredChunker(BaseChunker):
+    strategy_name = "auto-structured"
+
+    def __init__(self, chunk_size: int = 512, chunk_overlap: int = 64, tokenizer_model: str = "gpt-4o", **_kwargs):
+        self._size = chunk_size
+        self._overlap = chunk_overlap
+        self._enc = get_tokenizer(tokenizer_model)
+
+    def chunk(self, text: str, pages=None) -> list[ChunkOutput]:
+        if type(self) is _StructuredChunker:
+            if re.search(r"<\s*(?:html|body|h[1-6]|p|table|pre|code)\b", text, re.I):
+                return _HtmlChunker(self._size, self._overlap).chunk(text, pages)
+            if re.search(r"(?m)^#{1,6}\s+", text):
+                return _MarkdownChunker(self._size, self._overlap).chunk(text, pages)
+        regions = _extract_special_regions(text)
+        outputs: list[ChunkOutput] = []
+        position = 0
+        for region in regions:
+            if region.start > position:
+                outputs.extend(self._semantic_region(text, position, region.start, pages))
+            content = region.content
+            if region.region_type == "code":
+                code_outputs = _CodeChunker(self._size, self._overlap).chunk(content, pages)
+                for item in code_outputs:
+                    item.start_char += region.start
+                    item.end_char += region.start
+                    outputs.append(item)
+            else:
+                outputs.append(ChunkOutput(_table_to_markdown(content), region.start, region.end, "[表格]", _find_page_for_char(region.start, pages)))
+            position = region.end
+        if position < len(text):
+            outputs.extend(self._semantic_region(text, position, len(text), pages))
+        return outputs or self._semantic_region(text, 0, len(text), pages)
+
+    def _semantic_region(self, text: str, start: int, end: int, pages=None) -> list[ChunkOutput]:
+        chunks = split_semantic(text[start:end], self._size, self._overlap, self._enc, pages)
+        return [ChunkOutput(item.text, start + item.start_char, start + item.end_char,
+                            item.section_title, item.page) for item in chunks]
+
+
+class _MarkdownChunker(_StructuredChunker):
+    strategy_name = "markdown"
+
+    def chunk(self, text: str, pages=None) -> list[ChunkOutput]:
+        headings: list[str] = []
+        boundaries = list(re.finditer(r"(?m)^(#{1,6})\s+(.+?)\s*$", text))
+        if not boundaries:
+            return super().chunk(text, pages)
+        outputs: list[ChunkOutput] = []
+        for index, match in enumerate(boundaries):
+            level = len(match.group(1))
+            headings = headings[: level - 1] + [match.group(2).strip()]
+            end = boundaries[index + 1].start() if index + 1 < len(boundaries) else len(text)
+            section = text[match.start():end]
+            for item in super().chunk(section, pages):
+                item.start_char += match.start()
+                item.end_char += match.start()
+                item.section_title = " > ".join(headings)
+                outputs.append(item)
+        return outputs
+
+
+class _HtmlChunker(_StructuredChunker):
+    strategy_name = "html"
+
+    def chunk(self, text: str, pages=None) -> list[ChunkOutput]:
+        if not re.search(r"<\s*(?:html|body|h[1-6]|p|table|pre|code)\b", text, re.I):
+            return super().chunk(text, pages)
+        from bs4 import BeautifulSoup
+        soup = BeautifulSoup(text, "html.parser")
+        headings: list[str] = []
+        outputs: list[ChunkOutput] = []
+        search_from = 0
+        for node in soup.find_all(["h1", "h2", "h3", "h4", "h5", "h6", "p", "li", "blockquote", "pre", "table"]):
+            value = node.get_text("\n", strip=True)
+            if not value:
+                continue
+            if node.name.startswith("h"):
+                level = int(node.name[1])
+                headings = headings[: level - 1] + [value]
+                continue
+            start = text.find(str(node), search_from)
+            if start < 0:
+                start = text.find(value, search_from)
+            start = max(search_from, start)
+            end = start + len(str(node))
+            search_from = end
+            title = " > ".join(headings) or None
+            if node.name == "table":
+                rows = ["|".join(cell.get_text(" ", strip=True) for cell in row.find_all(["th", "td"])) for row in node.find_all("tr")]
+                value = _table_to_markdown("\n".join(rows))
+            outputs.append(ChunkOutput(value, start, end, title, _find_page_for_char(start, pages)))
+        return outputs or super().chunk(soup.get_text("\n", strip=True), pages)
+
+
+class _CodeChunker(_StructuredChunker):
+    strategy_name = "code"
+
+    def chunk(self, text: str, pages=None) -> list[ChunkOutput]:
+        language = "python" if re.search(r"^(?:async\s+)?def\s+|^class\s+", text, re.MULTILINE) else "text"
+        parts = _split_code_block(text, language, self._size, self._enc)
+        outputs = []
+        offset = 0
+        for part in parts:
+            start = text.find(part, offset)
+            start = offset if start < 0 else start
+            outputs.append(ChunkOutput(part, start, start + len(part), f"[代码块: {language}]", None))
+            offset = start + len(part)
+        return outputs
+
+
+class _TableChunker(_StructuredChunker):
+    strategy_name = "table"
+
+    def chunk(self, text: str, pages=None) -> list[ChunkOutput]:
+        markdown = _table_to_markdown(text)
+        return [ChunkOutput(markdown, 0, len(text), "[表格]", None)] if markdown.strip() else []
+
+
+# 自动注册
+register_chunker("fixed")(_FixedChunker)
+register_chunker("semantic")(_SemanticChunker)
+register_chunker("hierarchical")(_HierarchicalChunker)
+register_chunker("auto-structured")(_StructuredChunker)
+register_chunker("markdown")(_MarkdownChunker)
+register_chunker("html")(_HtmlChunker)
+register_chunker("code")(_CodeChunker)
+register_chunker("table")(_TableChunker)

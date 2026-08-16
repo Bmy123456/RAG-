@@ -10,6 +10,7 @@ import re
 import hashlib
 import unicodedata
 import uuid
+import math
 from dataclasses import dataclass, field
 
 from backend.utils.file_parser import parse_file, PageContent
@@ -30,8 +31,26 @@ _logger = get_logger(__name__)
 # 输出数据类
 # ---------------------------------------------------------------------------
 
-@dataclass
+@dataclass(init=False)
 class ChunkMetadata:
+    tenant_id: int | None = None
+    source_doc_id: int | str | None = None
+    document_version: int | None = None
+    content_hash: str | None = None
+    processing_fingerprint: str | None = None
+    source_scope: str | None = None
+    source_key: str | None = None
+    version_state: str | None = None
+    chunk_type: str | None = None
+    heading_path: list[str] | None = None
+    language: str | None = None
+    table_headers: list[str] | None = None
+    prev_chunk_id: str | None = None
+    next_chunk_id: str | None = None
+    quality_score: float | None = None
+    canonical_hash: str | None = None
+    entities: list[str] | None = None
+    product_version: str | None = None
     """每个 chunk 的元数据"""
     filename: str
     file_type: str              # pdf / docx / xlsx / pptx / txt / md / html / image / eml
@@ -44,6 +63,69 @@ class ChunkMetadata:
     parent_id: str | None       # 所属 parent chunk 的 chunk_id（仅 child 有值）
     chunk_level: str            # "parent" 或 "child"
     dataset_source: str | None = None   # 数据集来源标记
+
+
+    def __init__(
+        self,
+        filename: str,
+        file_type: str,
+        chunk_index: int,
+        page: int | None,
+        section_title: str | None,
+        start_char: int,
+        end_char: int,
+        token_count: int,
+        parent_id: str | None,
+        chunk_level: str,
+        dataset_source: str | None = None,
+        source_doc_id: int | str | None = None,
+        document_version: int | None = None,
+        content_hash: str | None = None,
+        processing_fingerprint: str | None = None,
+        source_scope: str | None = None,
+        source_key: str | None = None,
+        version_state: str | None = None,
+        chunk_type: str | None = None,
+        heading_path: list[str] | None = None,
+        language: str | None = None,
+        table_headers: list[str] | None = None,
+        prev_chunk_id: str | None = None,
+        next_chunk_id: str | None = None,
+        quality_score: float | None = None,
+        canonical_hash: str | None = None,
+        entities: list[str] | None = None,
+        product_version: str | None = None,
+        tenant_id: int | None = None,
+    ):
+        self.filename = filename
+        self.file_type = file_type
+        self.chunk_index = chunk_index
+        self.page = page
+        self.section_title = section_title
+        self.start_char = start_char
+        self.end_char = end_char
+        self.token_count = token_count
+        self.parent_id = parent_id
+        self.chunk_level = chunk_level
+        self.dataset_source = dataset_source
+        self.source_doc_id = source_doc_id
+        self.document_version = document_version
+        self.content_hash = content_hash
+        self.processing_fingerprint = processing_fingerprint
+        self.source_scope = source_scope
+        self.source_key = source_key
+        self.version_state = version_state
+        self.chunk_type = chunk_type or "text"
+        self.heading_path = heading_path or ([section_title] if section_title else [])
+        self.language = language
+        self.table_headers = table_headers or []
+        self.prev_chunk_id = prev_chunk_id
+        self.next_chunk_id = next_chunk_id
+        self.quality_score = quality_score
+        self.canonical_hash = canonical_hash
+        self.entities = entities or []
+        self.product_version = product_version
+        self.tenant_id = tenant_id
 
 
 @dataclass
@@ -185,7 +267,7 @@ def ingest_file(
         on_progress(20, "文档解析完成，正在清洗…")
 
     # 2. 文本清洗
-    raw_text = clean_text(parse_result.text)
+    raw_text = parse_result.text if parse_result.file_type == "html" and chunk_strategy in {"html", "auto-structured"} else clean_text(parse_result.text)
     pages = parse_result.pages
     if pages:
         pages = [PageContent(page_number=p.page_number, text=clean_text(p.text)) for p in pages]
@@ -215,6 +297,16 @@ def ingest_file(
     else:
         if chunk_strategy == "semantic":
             text_chunks = split_semantic(raw_text, chunk_size, chunk_overlap, enc, pages)
+        elif chunk_strategy in {"auto-structured", "markdown", "html", "code", "table"}:
+            from backend.core.strategy_registry import create_chunker
+            module = create_chunker(
+                chunk_strategy,
+                chunk_size=chunk_size,
+                chunk_overlap=chunk_overlap,
+                tokenizer_model=tokenizer_model,
+            )
+            outputs = module.chunk(raw_text, pages)
+            text_chunks = [TextChunk(item.text, item.start_char, item.end_char, item.section_title, item.page) for item in outputs]
         else:
             text_chunks = split_fixed(raw_text, chunk_size, chunk_overlap, enc, pages)
 
@@ -227,8 +319,8 @@ def ingest_file(
         on_progress(40, f"分块完成（{len(chunks)} 块），正在向量化…")
 
     # 质量过滤（可选）
-    if quality_filter is not None:
-        qf = QualityFilter(quality_filter)
+    if quality_filter is not False:
+        qf = QualityFilter(quality_filter or QualityFilterConfig())
         chunks = qf.filter_chunks(chunks)
         qf.print_stats()
 
@@ -288,6 +380,16 @@ def ingest_text(
     else:
         if chunk_strategy == "semantic":
             text_chunks = split_semantic(raw_text, chunk_size, chunk_overlap, enc, None)
+        elif chunk_strategy in {"auto-structured", "markdown", "html", "code", "table"}:
+            from backend.core.strategy_registry import create_chunker
+            module = create_chunker(
+                chunk_strategy,
+                chunk_size=chunk_size,
+                chunk_overlap=chunk_overlap,
+                tokenizer_model=tokenizer_model,
+            )
+            outputs = module.chunk(raw_text, None)
+            text_chunks = [TextChunk(item.text, item.start_char, item.end_char, item.section_title, item.page) for item in outputs]
         else:
             text_chunks = split_fixed(raw_text, chunk_size, chunk_overlap, enc, None)
         chunks = _text_chunks_to_chunks(text_chunks, filename, file_type, enc, level="parent", parent_id_map=None)
@@ -336,10 +438,47 @@ def _text_chunks_to_chunks(
             token_count=token_count,
             parent_id=parent_id,
             chunk_level=level,
+            chunk_type=_infer_chunk_type(tc),
+            heading_path=[item.strip() for item in tc.section_title.split(" > ")] if tc.section_title else [],
+            language=_infer_code_language(tc.section_title),
+            table_headers=_extract_table_headers(tc.text),
+            entities=_extract_entities(tc.text),
+            product_version=_extract_product_version(tc.text),
         )
         result.append(Chunk(chunk_id=chunk_id, text=tc.text, metadata=meta))
 
     return result
+
+
+def _infer_chunk_type(text_chunk: TextChunk) -> str:
+    title = text_chunk.section_title or ""
+    if "代码块" in title:
+        return "code"
+    if "表格" in title:
+        return "table"
+    return "text"
+
+
+def _infer_code_language(section_title: str | None) -> str | None:
+    match = re.search(r"代码块:\s*([^\]]+)", section_title or "")
+    return match.group(1).strip() if match else None
+
+
+def _extract_table_headers(text: str) -> list[str]:
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if len(lines) < 2 or "|" not in lines[0]:
+        return []
+    return [item.strip() for item in lines[0].strip("|").split("|") if item.strip()]
+
+
+def _extract_entities(text: str) -> list[str]:
+    values = re.findall(r"\b[A-Z][A-Za-z0-9_.-]{1,40}\b", text)
+    return list(dict.fromkeys(values))[:20]
+
+
+def _extract_product_version(text: str) -> str | None:
+    match = re.search(r"\b(?:v(?:ersion)?\s*)?(\d+(?:\.\d+){1,3})\b", text, re.IGNORECASE)
+    return match.group(1) if match else None
 
 
 def _build_parent_map(
@@ -377,6 +516,8 @@ class QualityFilterConfig:
     min_unique_line_ratio: float = 0.3  # 最低不重复行占比（过滤重复内容）
     skip_nav_only: bool = True          # 跳过纯导航/目录块
     dedup_enabled: bool = True          # 启用内容去重
+    min_quality_score: float = 0.45
+    simhash_distance: int = 3
 
 
 class QualityFilter:
@@ -403,6 +544,7 @@ class QualityFilter:
     def __init__(self, config: QualityFilterConfig | None = None):
         self._cfg = config or QualityFilterConfig()
         self._seen_hashes: set[str] = set()
+        self._seen_simhashes: list[tuple[int, Chunk]] = []
         self._stats: dict[str, int] = {
             "total": 0, "passed": 0,
             "filtered_too_short": 0, "filtered_too_long": 0,
@@ -412,22 +554,39 @@ class QualityFilter:
 
     def filter_chunks(self, chunks: list[Chunk]) -> list[Chunk]:
         """过滤 Chunk 列表，返回通过质量检查的 Chunk。"""
-        passed = []
+        candidates: list[Chunk] = []
         for chunk in chunks:
             self._stats["total"] += 1
             reason = self._check_quality(chunk)
             if reason is None:
-                if self._cfg.dedup_enabled:
-                    content_hash = self._hash_text(chunk.text)
-                    if content_hash in self._seen_hashes:
-                        self._stats["filtered_duplicate"] += 1
-                        continue
-                    self._seen_hashes.add(content_hash)
-                passed.append(chunk)
-                self._stats["passed"] += 1
+                chunk.metadata.canonical_hash = self._hash_text(chunk.text)
+                chunk.metadata.quality_score = self._quality_score(chunk)
+                if chunk.metadata.quality_score < self._cfg.min_quality_score:
+                    self._stats["filtered_low_alpha"] += 1
+                    continue
+                candidates.append(chunk)
             else:
                 self._stats[reason] += 1
-        return passed
+        if not self._cfg.dedup_enabled:
+            self._stats["passed"] += len(candidates)
+            return candidates
+
+        selected: list[Chunk] = []
+        for chunk in sorted(candidates, key=lambda item: item.metadata.quality_score or 0, reverse=True):
+            canonical_hash = chunk.metadata.canonical_hash or ""
+            simhash = self._simhash(chunk.text)
+            if canonical_hash in self._seen_hashes or any(
+                self._hamming_distance(simhash, seen) <= self._cfg.simhash_distance
+                for seen, _ in self._seen_simhashes
+            ):
+                self._stats["filtered_duplicate"] += 1
+                continue
+            self._seen_hashes.add(canonical_hash)
+            self._seen_simhashes.append((simhash, chunk))
+            selected.append(chunk)
+        selected.sort(key=lambda item: (item.metadata.chunk_index, item.metadata.start_char))
+        self._stats["passed"] += len(selected)
+        return selected
 
     def _check_quality(self, chunk: Chunk) -> str | None:
         """检查单个 Chunk 的质量，返回过滤原因（None 表示通过）。"""
@@ -471,6 +630,39 @@ class QualityFilter:
     def _hash_text(text: str) -> str:
         normalized = re.sub(r"\s+", "", text.lower())
         return hashlib.sha256(normalized.encode()).hexdigest()
+
+    @staticmethod
+    def _simhash(text: str) -> int:
+        tokens = re.findall(r"[\w\u4e00-\u9fff]+", text.lower())
+        vector = [0] * 64
+        for token in tokens:
+            value = int.from_bytes(hashlib.blake2b(token.encode(), digest_size=8).digest(), "big")
+            for bit in range(64):
+                vector[bit] += 1 if value & (1 << bit) else -1
+        fingerprint = 0
+        for bit, weight in enumerate(vector):
+            if weight >= 0:
+                fingerprint |= 1 << bit
+        return fingerprint
+
+    @staticmethod
+    def _hamming_distance(left: int, right: int) -> int:
+        return (left ^ right).bit_count()
+
+    @staticmethod
+    def _quality_score(chunk: Chunk) -> float:
+        text = chunk.text.strip()
+        if not text:
+            return 0.0
+        chunk_type = chunk.metadata.chunk_type or "text"
+        length_target = 300 if chunk_type in {"code", "table"} else 500
+        length_score = min(1.0, len(text) / length_target)
+        lines = [line.strip() for line in text.splitlines() if line.strip()]
+        uniqueness = len(set(lines)) / max(1, len(lines))
+        visible = sum(1 for char in text if char.isalnum() or char in "，。；：,.!?_-/|{}[]()")
+        signal = visible / max(1, len(text))
+        structure = 1.0 if chunk_type in {"code", "table"} else min(1.0, math.log2(len(lines) + 1) / 3)
+        return round(0.35 * length_score + 0.3 * uniqueness + 0.25 * signal + 0.1 * structure, 4)
 
     @property
     def stats(self) -> dict:

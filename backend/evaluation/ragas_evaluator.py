@@ -1,12 +1,29 @@
+"""Legacy RAGAS compatibility adapter.
+
+The unified evaluator uses the versioned Judge interface in
+``evaluation.judges``. Existing API and task code may continue importing this
+module during the migration window.
+"""
+from __future__ import annotations
+
 """
 官方 RAGAs 库封装 — 使用 ragas 0.4.3 进行 LLM-as-judge 评估。
 
 使用新式 API（metrics.collections）避免 langchain 兼容层问题。
 """
 
-from __future__ import annotations
-
+import sys
+import types
 from typing import Any
+
+# ---------------------------------------------------------------------------
+# Monkey-patch: ragas 0.4.3 导入 langchain_community.chat_models.vertexai，
+# 但 langchain-community 0.4.x 已移除该模块。注入空模块避免 ImportError。
+# ---------------------------------------------------------------------------
+if "langchain_community.chat_models.vertexai" not in sys.modules:
+    _shim = types.ModuleType("langchain_community.chat_models.vertexai")
+    _shim.ChatVertexAI = None  # type: ignore[attr-defined]
+    sys.modules["langchain_community.chat_models.vertexai"] = _shim
 
 
 def evaluate_with_ragas(
@@ -36,7 +53,7 @@ def evaluate_with_ragas(
     from openai import OpenAI
     from ragas.llms import llm_factory
     from ragas.dataset_schema import EvaluationDataset, SingleTurnSample
-    from ragas.metrics.collections import Faithfulness, AnswerRelevancy, ContextPrecision, ContextRecall
+    from ragas.metrics import Faithfulness, AnswerRelevancy, ContextPrecision, ContextRecall
 
     cfg = llm_config or {}
     api_key = cfg.get("api_key", "")
@@ -47,10 +64,28 @@ def evaluate_with_ragas(
     client = OpenAI(api_key=api_key, base_url=base_url)
     llm = llm_factory(model, client=client)
 
-    # 实例化新式指标（已绑定 llm，不走旧的 langchain 路径）
+    # 构建 Embeddings（使用 .env 配置的 bge-m3 模型）
+    from ragas.embeddings import embedding_factory
+    from backend.config.settings import EMBEDDING_CONFIG
+
+    emb_cfg = EMBEDDING_CONFIG
+    emb_model: str = str(emb_cfg.get("model") or "BAAI/bge-m3")
+    emb_api_key: str = str(emb_cfg.get("api_key") or api_key)
+    emb_base_url: str = str(emb_cfg.get("base_url") or base_url)
+
+    # 使用 openai provider + SiliconFlow 兼容 API
+    emb_client = OpenAI(api_key=emb_api_key, base_url=emb_base_url)
+    embeddings = embedding_factory(
+        provider="openai",
+        model=emb_model,
+        client=emb_client,
+        interface="modern",
+    )
+
+    # 实例化指标（使用 ragas.metrics 基础版本，兼容 evaluate）
     metrics = [
         Faithfulness(llm=llm),
-        AnswerRelevancy(llm=llm),
+        AnswerRelevancy(llm=llm, embeddings=embeddings),
         ContextPrecision(llm=llm),
         ContextRecall(llm=llm),
     ]
@@ -58,11 +93,14 @@ def evaluate_with_ragas(
     # 构建 RAGAs 数据集
     samples = []
     for item in test_data:
-        context = item.get("context", "")
-        # RAGAs 要求 retrieved_contexts 为列表
-        context_list = [ctx.strip() for ctx in context.split("\n\n") if ctx.strip()]
+        # 兼容 context（字符串）和 contexts（列表）两种格式
+        contexts_raw = item.get("contexts", item.get("context", ""))
+        if isinstance(contexts_raw, list):
+            context_list = [str(ctx).strip() for ctx in contexts_raw if str(ctx).strip()]
+        else:
+            context_list = [ctx.strip() for ctx in str(contexts_raw).split("\n\n") if ctx.strip()]
         if not context_list:
-            context_list = [context]
+            context_list = [str(contexts_raw)]
 
         samples.append(SingleTurnSample(
             user_input=item.get("question", ""),
@@ -78,16 +116,22 @@ def evaluate_with_ragas(
     print(f"    RAGAs 评估开始: {total} 条样本, 模型={model}")
 
     try:
-        # 使用 aevaluate（异步）避免 langchain 同步包装层
-        import asyncio
         from ragas import evaluate as ragas_evaluate
+        from ragas.dataset_schema import EvaluationResult
 
-        result = ragas_evaluate(
+        raw_result = ragas_evaluate(
             dataset=dataset,
             metrics=metrics,
             raise_exceptions=False,
             show_progress=True,
+            return_executor=False,
         )
+
+        # 兼容：若返回 Executor 则同步执行获取结果
+        if isinstance(raw_result, EvaluationResult):
+            result = raw_result
+        else:
+            result = raw_result.run()  # type: ignore[union-attr]
     except Exception as e:
         print(f"    RAGAs 评估异常: {type(e).__name__}: {e}")
         return {

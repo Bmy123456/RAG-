@@ -6,7 +6,10 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
+from backend.core.vector_store import SearchFilter
 
 from backend.core.retrieval import (
     HybridRetriever,
@@ -77,18 +80,22 @@ class TestBM25Index:
 
     def _make_chunks(self) -> list[tuple[str, str, dict]]:
         return [
-            ("c1", "Python 是一门编程语言", {"title": "Python"}),
-            ("c2", "Kubernetes 是容器编排平台", {"title": "K8s"}),
-            ("c3", "RAG 是检索增强生成", {"title": "RAG"}),
-            ("c4", "Docker 容器化部署", {"title": "Docker"}),
+            ("c1", "Python 是一门编程语言", {"title": "Python", "tenant_id": 1, "kb_id": 7}),
+            ("c2", "Kubernetes 是容器编排平台", {"title": "K8s", "tenant_id": 1, "kb_id": 7}),
+            ("c3", "RAG 是检索增强生成", {"title": "RAG", "tenant_id": 1, "kb_id": 7}),
+            ("c4", "Docker 容器化部署", {"title": "Docker", "tenant_id": 1, "kb_id": 7}),
         ]
+
+    @staticmethod
+    def _filter():
+        return SearchFilter(tenant_id=1, user_id=9, kb_id=7, allowed_kb_ids=(7,))
 
     def test_build_and_search(self):
         index = BM25Index()
         index.build(self._make_chunks())
         assert index.size == 4
 
-        results = index.search("容器编排", top_k=3)
+        results = index.search("容器编排", top_k=3, search_filter=self._filter())
         assert len(results) > 0
         # "Kubernetes 是容器编排平台" 应排名靠前（检查 chunk_id）
         top_chunk_ids = [r[0] for r in results]
@@ -103,7 +110,7 @@ class TestBM25Index:
     def test_empty_search(self):
         index = BM25Index()
         index.build([])
-        assert index.search("anything") == []
+        assert index.search("anything", search_filter=self._filter()) == []
 
     def test_serialize_roundtrip(self):
         """序列化 → 反序列化 往返正确。"""
@@ -116,6 +123,22 @@ class TestBM25Index:
         assert index2._deserialize(data)
         assert index2.size == 4
 
+    def test_deserialize_rejects_unsafe_or_malformed_payload(self):
+        index = BM25Index()
+        with pytest.raises(ValueError, match="invalid BM25 index payload"):
+            index._deserialize(b"not-json")
+
+    def test_deserialize_rejects_inconsistent_collections(self):
+        index = BM25Index()
+        payload = json.dumps({
+            "format_version": 1,
+            "chunk_ids": ["c1"],
+            "chunk_texts": [],
+            "chunk_metadatas": [],
+        }).encode()
+        with pytest.raises(ValueError, match="inconsistent BM25"):
+            index._deserialize(payload)
+
 
 class TestQueryExpanderSyncMethods:
     """QueryExpander 同步方法测试。"""
@@ -126,7 +149,7 @@ class TestQueryExpanderSyncMethods:
         expander._synonyms = {"容器": ["Container"], "部署": ["deploy", "发布"]}
 
         import asyncio
-        result = asyncio.get_event_loop().run_until_complete(
+        result = asyncio.run(
             expander.expand_synonyms("容器部署指南")
         )
         # 应包含原始查询和扩展查询

@@ -12,7 +12,7 @@ from backend.models.user import Base
 
 
 class BM25Persist(Base):
-    """BM25 索引持久化（单行存储，pickle 序列化为 BLOB）。"""
+    """BM25 索引持久化（单行存储，安全 JSON 序列化为 BLOB）。"""
     __tablename__ = "bm25_index"
 
     id = Column(Integer, primary_key=True, default=1)

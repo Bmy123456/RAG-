@@ -6,13 +6,13 @@ import {
   DatabaseOutlined,
   BarChartOutlined,
   FormOutlined,
-  DashboardOutlined,
   EyeOutlined,
   LogoutOutlined,
   UserOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
   MenuOutlined,
+  ApartmentOutlined,
 } from '@ant-design/icons'
 import { useAuthStore } from '../stores/authStore'
 
@@ -43,8 +43,8 @@ export default function AppLayout() {
     { key: '/evaluation', icon: <BarChartOutlined />, label: '评估' },
     ...(isAdmin
       ? [
-          { key: '/dashboard', icon: <DashboardOutlined />, label: '仪表盘' },
           { key: '/vectors', icon: <EyeOutlined />, label: '向量监控' },
+          { key: '/observability', icon: <ApartmentOutlined />, label: '可观测中心' },
         ]
       : []),
   ]

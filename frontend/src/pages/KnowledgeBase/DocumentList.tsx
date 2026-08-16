@@ -1,4 +1,4 @@
-import { Table, Tag, Progress, Button, Space, Popconfirm, message } from 'antd'
+import { Table, Tag, Progress, Button, Space, Popconfirm, Tooltip } from 'antd'
 import { DeleteOutlined, ReloadOutlined, FileTextOutlined } from '@ant-design/icons'
 import type { Document } from '../../api/knowledgeBase'
 
@@ -105,6 +105,22 @@ export default function DocumentList({
         if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`
         return `${(size / 1024 / 1024).toFixed(1)} MB`
       },
+    },
+    {
+      title: '版本',
+      dataIndex: 'current_version',
+      key: 'current_version',
+      width: 70,
+      render: (version: number) => version > 0 ? `v${version}` : '-',
+    },
+    {
+      title: '内容摘要',
+      dataIndex: 'content_hash',
+      key: 'content_hash',
+      width: 110,
+      render: (hash: string | null) => hash ? (
+        <Tooltip title={hash}>{hash.slice(0, 10)}</Tooltip>
+      ) : '-',
     },
     {
       title: '操作',

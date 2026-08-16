@@ -19,7 +19,7 @@ interface Props {
 export default function SessionList({ kbId }: Props) {
   const [sessions, setSessions] = useState<SessionInfo[]>([])
   const [loading, setLoading] = useState(false)
-  const { sessionId, setSession, setMessages } = useChatStore()
+  const { sessionId, setSession, setMessages, restoreSessionMode } = useChatStore()
 
   const load = async () => {
     setLoading(true)
@@ -41,11 +41,19 @@ export default function SessionList({ kbId }: Props) {
     try {
       const history = await getHistory(sid)
       setSession(sid)
+      restoreSessionMode(history.rag_mode, history.retrieval_backend)
       setMessages(
         history.messages.map((m) => ({
           role: m.role,
           content: m.content,
           sources: m.metadata?.sources || [],
+          claims: m.metadata?.claims || [],
+          citations: m.metadata?.citations || [],
+          answerMode: m.metadata?.answer_mode,
+          ragMode: m.metadata?.rag_mode,
+          retrievalBackend: m.metadata?.retrieval_backend,
+          agentTrace: m.metadata?.agent_trace || [],
+          agentMetrics: m.metadata?.agent_metrics,
         }))
       )
     } catch {
@@ -153,6 +161,7 @@ export default function SessionList({ kbId }: Props) {
                   description={
                     <Text type="secondary" style={{ fontSize: 11 }}>
                       {s.message_count} 条消息
+                      {s.rag_mode === 'agentic' ? ' · Agentic' : ''}
                     </Text>
                   }
                 />

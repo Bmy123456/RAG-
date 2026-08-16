@@ -33,6 +33,8 @@ class EmbeddingResult:
     dimensions: int                 # 单个向量维度
     model: str                      # 模型名
     token_count: int                # 总 token 数（如 API 返回）
+    cache_hits: int = 0
+    generated_count: int = 0
 
 
 # ===========================================================================
@@ -438,6 +440,8 @@ class EmbeddingService:
             dimensions=self._provider.dimensions,
             model=model,
             token_count=0,  # LangChain 不返回 token 数
+            cache_hits=len(texts) - len(uncached_texts),
+            generated_count=len(uncached_texts),
         )
 
     async def embed_query(self, query: str, use_cache: bool = True) -> list[float]:
@@ -452,6 +456,16 @@ class EmbeddingService:
     @property
     def model_name(self) -> str:
         return self._provider.model_name
+
+
+from backend.core.strategy_registry import BaseEmbedder, register_embedder
+
+
+@register_embedder("default")
+class RegisteredEmbeddingService(EmbeddingService, BaseEmbedder):
+    """Registry adapter preserving the existing EmbeddingService API."""
+
+    strategy_name = "default"
 
 
 # ===========================================================================

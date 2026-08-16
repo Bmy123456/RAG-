@@ -38,9 +38,12 @@ async def vector_stats(
 
     collections_info = []
     total_chunks = 0
+    tenant_prefix = f"tenant_{user.tenant_id}_"
 
     for coll_info in client.list_collections():
         name = coll_info.name if hasattr(coll_info, "name") else str(coll_info)
+        if not name.startswith(tenant_prefix):
+            continue
         try:
             coll = client.get_collection(name)
             count = coll.count()
@@ -49,9 +52,10 @@ async def vector_stats(
 
         # 从 collection 名解析 kb_id
         kb_id = None
-        if name.startswith(vs._prefix):
+        kb_prefix = tenant_prefix + vs._prefix
+        if name.startswith(kb_prefix):
             try:
-                kb_id = int(name[len(vs._prefix):])
+                kb_id = int(name[len(kb_prefix):])
             except ValueError:
                 pass
 
@@ -87,11 +91,15 @@ async def list_vector_chunks(
     filename: str | None = None,
     chunk_level: str | None = None,
     user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
 ):
     """分页列出某个知识库向量库中的 chunks。"""
     vs = _get_vs()
     client = vs._get_client()
-    coll_name = vs._get_collection_name(kb_id)
+    kb = get_kb(db, kb_id)
+    if kb is None or kb.tenant_id != user.tenant_id:
+        raise HTTPException(status_code=404, detail="知识库不存在")
+    coll_name = vs._get_collection_name(kb_id, user.tenant_id)
 
     try:
         collection = client.get_collection(coll_name)
@@ -101,6 +109,7 @@ async def list_vector_chunks(
     # 构建过滤条件
     from backend.core.vector_store import SearchFilter
     search_filter = SearchFilter(
+        tenant_id=user.tenant_id,
         kb_id=kb_id,
         filename=filename,
         chunk_level=chunk_level,
@@ -155,11 +164,15 @@ async def get_vector_chunk(
     kb_id: int,
     chunk_id: str,
     user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
 ):
     """获取单个 chunk 的完整内容和元数据。"""
     vs = _get_vs()
     client = vs._get_client()
-    coll_name = vs._get_collection_name(kb_id)
+    kb = get_kb(db, kb_id)
+    if kb is None or kb.tenant_id != user.tenant_id:
+        raise HTTPException(status_code=404, detail="知识库不存在")
+    coll_name = vs._get_collection_name(kb_id, user.tenant_id)
 
     try:
         collection = client.get_collection(coll_name)
@@ -201,11 +214,15 @@ async def search_vector_chunks(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
 ):
     """在指定知识库的向量库中按关键词搜索 chunks。"""
     vs = _get_vs()
     client = vs._get_client()
-    coll_name = vs._get_collection_name(kb_id)
+    kb = get_kb(db, kb_id)
+    if kb is None or kb.tenant_id != user.tenant_id:
+        raise HTTPException(status_code=404, detail="知识库不存在")
+    coll_name = vs._get_collection_name(kb_id, user.tenant_id)
 
     try:
         collection = client.get_collection(coll_name)
@@ -214,7 +231,7 @@ async def search_vector_chunks(
 
     # 构建 where 过滤
     from backend.core.vector_store import SearchFilter
-    search_filter = SearchFilter(kb_id=kb_id, filename=filename, chunk_level=chunk_level)
+    search_filter = SearchFilter(tenant_id=user.tenant_id, kb_id=kb_id, filename=filename, chunk_level=chunk_level)
     where = vs._build_where_clause(search_filter) if not search_filter.is_empty() else None
 
     # ChromaDB 支持 $contains 文本搜索（需 chromadb >= 0.4）

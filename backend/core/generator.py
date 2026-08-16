@@ -313,6 +313,53 @@ class AnswerGenerator:
             token_usage=usage,
         )
 
+    async def generate_structured(
+        self,
+        question: str,
+        documents: list,
+        history: list[dict] | None = None,
+    ) -> GenerationResult:
+        """Generate strict claim JSON, repair once, then fall back to cited text."""
+        context, sources = self._context_manager.build_context(documents)
+        schema_prompt = (
+            "仅输出 JSON，不要 Markdown。Schema: "
+            '{"claims":[{"text":"事实陈述","source_indexes":[1]}]}. '
+            "每个事实必须引用至少一个资料序号；不得输出资料中没有的事实。\n"
+            f"问题：{question}\n资料：\n{context}"
+        )
+        from langchain_core.messages import HumanMessage, SystemMessage
+
+        async def invoke(prompt: str):
+            return await self._llm.ainvoke([
+                SystemMessage(content="你是严格的结构化事实提取器。"),
+                HumanMessage(content=prompt),
+            ])
+
+        response = await invoke(schema_prompt)
+        raw = response.content or ""
+        payload = _parse_claim_schema(raw, len(sources))
+        if payload is None:
+            repaired = await invoke(
+                "修复下面内容为指定 JSON Schema，仅输出 JSON；不能新增事实：\n" + raw
+            )
+            raw = repaired.content or ""
+            payload = _parse_claim_schema(raw, len(sources))
+        if payload is None:
+            return await self.generate(question, documents, history)
+
+        answer_parts = []
+        cited_indexes = set()
+        for claim in payload["claims"]:
+            indexes = claim["source_indexes"]
+            cited_indexes.update(indexes)
+            answer_parts.append(f"{claim['text']} " + " ".join(f"[{index}]" for index in indexes))
+        return GenerationResult(
+            answer=" ".join(answer_parts),
+            sources=[source for source in sources if source.index in cited_indexes],
+            model=self._model,
+            token_usage={},
+        )
+
     # -- 流式生成 -----------------------------------------------------------
 
     async def generate_stream(
@@ -368,6 +415,31 @@ class AnswerGenerator:
     @property
     def context_limit(self) -> int:
         return self._context_manager.get_context_limit()
+
+
+def _parse_claim_schema(raw: str, source_count: int) -> dict | None:
+    try:
+        text = raw.strip()
+        if text.startswith("```"):
+            text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.I)
+        payload = json.loads(text)
+        claims = payload.get("claims")
+        if not isinstance(claims, list) or not claims:
+            return None
+        normalized = []
+        for item in claims:
+            if not isinstance(item, dict) or not isinstance(item.get("text"), str):
+                return None
+            indexes = item.get("source_indexes")
+            if not isinstance(indexes, list) or not indexes:
+                return None
+            indexes = list(dict.fromkeys(int(value) for value in indexes))
+            if any(value < 1 or value > source_count for value in indexes):
+                return None
+            normalized.append({"text": item["text"].strip(), "source_indexes": indexes})
+        return {"claims": normalized}
+    except (ValueError, TypeError, json.JSONDecodeError):
+        return None
 
 
 # ---------------------------------------------------------------------------
@@ -459,3 +531,31 @@ def _tokenize_context(text: str, lang: str = "en") -> set[str]:
     """分词辅助函数（用于后处理）。"""
     from backend.utils.text_utils import tokenize_text
     return tokenize_text(text, lang)
+
+
+# =============================================================================
+# Modular RAG — Generator 策略注册
+# =============================================================================
+
+from backend.core.strategy_registry import BaseGenerator, register_generator
+
+
+@register_generator("default")
+class _DefaultGenerator(BaseGenerator):
+    """默认 LLM 生成策略 — 包装 AnswerGenerator。"""
+
+    strategy_name = "default"
+
+    def __init__(self, config: dict | None = None, **_kwargs):
+        self._gen = AnswerGenerator(config)
+
+    async def generate(self, question, documents, history=None):
+        return await self._gen.generate(question, documents, history)
+
+    async def generate_stream(self, question, documents, history=None):
+        async for chunk in self._gen.generate_stream(question, documents, history):
+            yield chunk
+
+    @property
+    def model_name(self) -> str:
+        return self._gen.model_name

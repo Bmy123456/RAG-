@@ -21,6 +21,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from backend.config.settings import AUTH_CONFIG
+from backend.core.access_control import ensure_default_tenant
 from backend.db.session import get_db
 from backend.models.user import User
 from backend.models.token_blacklist import TokenBlacklist
@@ -114,7 +115,7 @@ def _check_password_strength(password: str) -> str | None:
     return None
 
 
-def _create_access_token(user_id: int, username: str, role: str) -> str:
+def _create_access_token(user_id: int, username: str, role: str, tenant_id: int | None = None) -> str:
     from jose import jwt
     now = datetime.utcnow()
     expire = now + timedelta(minutes=AUTH_CONFIG["access_token_expire_minutes"])
@@ -122,6 +123,7 @@ def _create_access_token(user_id: int, username: str, role: str) -> str:
         "sub": str(user_id),
         "username": username,
         "role": role,
+        "tenant_id": tenant_id,
         "type": "access",
         "jti": uuid.uuid4().hex,
         "iat": now,
@@ -130,13 +132,14 @@ def _create_access_token(user_id: int, username: str, role: str) -> str:
     return jwt.encode(payload, AUTH_CONFIG["secret_key"], algorithm=AUTH_CONFIG["algorithm"])
 
 
-def _create_refresh_token(user_id: int, username: str) -> str:
+def _create_refresh_token(user_id: int, username: str, tenant_id: int | None = None) -> str:
     from jose import jwt
     now = datetime.utcnow()
     expire = now + timedelta(days=AUTH_CONFIG["refresh_token_expire_days"])
     payload = {
         "sub": str(user_id),
         "username": username,
+        "tenant_id": tenant_id,
         "type": "refresh",
         "jti": uuid.uuid4().hex,
         "iat": now,
@@ -272,7 +275,9 @@ def register(data: RegisterRequest, db: Session = Depends(get_db)):
         if existing_email:
             raise HTTPException(status_code=409, detail="邮箱已被注册")
 
+    tenant_id = ensure_default_tenant(db)
     user = User(
+        tenant_id=tenant_id,
         username=data.username,
         email=data.email,
         hashed_password=_hash_password(data.password),
@@ -283,8 +288,8 @@ def register(data: RegisterRequest, db: Session = Depends(get_db)):
     db.refresh(user)
 
     return TokenResponse(
-        access_token=_create_access_token(user.id, user.username, user.role),
-        refresh_token=_create_refresh_token(user.id, user.username),
+        access_token=_create_access_token(user.id, user.username, user.role, user.tenant_id),
+        refresh_token=_create_refresh_token(user.id, user.username, user.tenant_id),
     )
 
 
@@ -296,8 +301,8 @@ def login(data: LoginRequest, db: Session = Depends(get_db)):
         raise HTTPException(status_code=401, detail="用户名或密码错误")
 
     return TokenResponse(
-        access_token=_create_access_token(user.id, user.username, user.role),
-        refresh_token=_create_refresh_token(user.id, user.username),
+        access_token=_create_access_token(user.id, user.username, user.role, user.tenant_id),
+        refresh_token=_create_refresh_token(user.id, user.username, user.tenant_id),
     )
 
 
@@ -327,8 +332,8 @@ def refresh_token(data: RefreshRequest, db: Session = Depends(get_db)):
             pass  # 可能已被撤销，忽略
 
     return TokenResponse(
-        access_token=_create_access_token(user.id, user.username, user.role),
-        refresh_token=_create_refresh_token(user.id, user.username),
+        access_token=_create_access_token(user.id, user.username, user.role, user.tenant_id),
+        refresh_token=_create_refresh_token(user.id, user.username, user.tenant_id),
     )
 
 
@@ -420,7 +425,7 @@ async def list_users(
     db: Session = Depends(get_db),
 ):
     """管理员：列出所有用户。"""
-    users = db.query(User).order_by(User.created_at.desc()).all()
+    users = db.query(User).filter(User.tenant_id == admin.tenant_id).order_by(User.created_at.desc()).all()
     return [u.to_dict() for u in users]
 
 
@@ -435,7 +440,10 @@ async def update_user_role(
     if data.role not in ("user", "admin"):
         raise HTTPException(status_code=400, detail="角色只能是 user 或 admin")
 
-    target = db.query(User).filter(User.id == user_id).first()
+    target = db.query(User).filter(
+        User.id == user_id,
+        User.tenant_id == admin.tenant_id,
+    ).first()
     if not target:
         raise HTTPException(status_code=404, detail="用户不存在")
 
@@ -454,7 +462,10 @@ async def disable_user(
     if user_id == admin.id:
         raise HTTPException(status_code=400, detail="不能禁用自己")
 
-    target = db.query(User).filter(User.id == user_id).first()
+    target = db.query(User).filter(
+        User.id == user_id,
+        User.tenant_id == admin.tenant_id,
+    ).first()
     if not target:
         raise HTTPException(status_code=404, detail="用户不存在")
 

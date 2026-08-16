@@ -112,6 +112,10 @@ class BaseReranker(ABC):
         return [r for r in results if r.score >= self._score_threshold]
 
     @property
+    def strategy_name(self) -> str:
+        return self.model_name
+
+    @property
     @abstractmethod
     def model_name(self) -> str:
         """模型标识"""

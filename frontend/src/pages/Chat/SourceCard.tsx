@@ -1,5 +1,5 @@
 import { Typography, Tag } from 'antd'
-import { FileTextOutlined } from '@ant-design/icons'
+import { CodeOutlined, FileTextOutlined, GlobalOutlined } from '@ant-design/icons'
 import type { Source } from '../../api/chat'
 
 const { Text, Paragraph } = Typography
@@ -9,6 +9,8 @@ interface Props {
 }
 
 export default function SourceCard({ source }: Props) {
+  const sourceType = source.source_type || 'kb'
+  const icon = sourceType === 'web' ? <GlobalOutlined /> : sourceType === 'code' ? <CodeOutlined /> : <FileTextOutlined />
   return (
     <div
       style={{
@@ -23,9 +25,9 @@ export default function SourceCard({ source }: Props) {
         <Tag color="blue" style={{ margin: 0 }}>
           [{source.index}]
         </Tag>
-        <FileTextOutlined style={{ color: '#999' }} />
+        <span style={{ color: '#999' }}>{icon}</span>
         <Text ellipsis style={{ flex: 1, fontSize: 13 }}>
-          {source.filename}
+          {source.url ? <a href={source.url} target="_blank" rel="noopener noreferrer">{source.filename}</a> : source.filename}
         </Text>
         {source.page != null && (
           <Text type="secondary" style={{ fontSize: 12, flexShrink: 0 }}>
@@ -42,6 +44,9 @@ export default function SourceCard({ source }: Props) {
           {source.snippet}
         </Paragraph>
       )}
+      {source.execution_id && <Text type="secondary" style={{ fontSize: 11 }}>
+        执行 ID: {source.execution_id} · 代码哈希: {source.code_hash?.slice(0, 12) || '-'}
+      </Text>}
     </div>
   )
 }

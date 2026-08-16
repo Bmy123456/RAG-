@@ -7,7 +7,6 @@
 from __future__ import annotations
 
 import json
-import pickle
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -82,12 +81,27 @@ class BM25Index:
         else:
             self._bm25 = None
 
-    def search(self, query: str, top_k: int = 20) -> list[tuple[str, float, dict, str]]:
+    @staticmethod
+    def _chunk_meta_to_dict(metadata: dict) -> dict:
+        if isinstance(metadata, dict):
+            return metadata
+        from backend.utils.data_utils import metadata_to_dict
+        return metadata_to_dict(metadata)
+
+    def search(
+        self,
+        query: str,
+        top_k: int = 20,
+        search_filter: SearchFilter | None = None,
+    ) -> list[tuple[str, float, dict, str]]:
         """BM25 检索。
 
         返回:
             [(chunk_id, score, metadata, text), ...]，按 score 降序
         """
+        if search_filter is None:
+            raise PermissionError("authorized search filter is required for sparse retrieval")
+        search_filter.require_retrieval_authorization()
         if self._bm25 is None or not self._chunk_ids:
             return []
 
@@ -102,23 +116,41 @@ class BM25Index:
         indexed_scores.sort(key=lambda x: x[1], reverse=True)
 
         results = []
-        for idx, score in indexed_scores[:top_k]:
-            if score > 0:
+        for idx, score in indexed_scores:
+            metadata = self._chunk_metadatas[idx]
+            if score > 0 and search_filter.matches_metadata(metadata):
                 results.append((
                     self._chunk_ids[idx],
                     float(score),
-                    self._chunk_metadatas[idx],
+                    metadata,
                     self._chunk_texts[idx],
                 ))
+                if len(results) >= top_k:
+                    break
 
         return results
 
     def add_chunks(self, chunks: list[tuple[str, str, dict]]) -> None:
         """增量添加（重新构建整个索引）。"""
         # 合并到现有数据
-        existing = list(zip(self._chunk_ids, self._chunk_texts, self._chunk_metadatas))
+        incoming_ids = {chunk_id for chunk_id, _, _ in chunks}
+        existing = [
+            item for item in zip(self._chunk_ids, self._chunk_texts, self._chunk_metadatas)
+            if item[0] not in incoming_ids
+        ]
         all_chunks = existing + chunks
         self.build(all_chunks)
+
+    def index_chunks(self, chunks) -> None:
+        """Compatibility seam used by document synchronization."""
+        if chunks and not isinstance(chunks[0], tuple):
+            chunks = [(chunk.chunk_id, chunk.text, self._chunk_meta_to_dict(chunk.metadata)) for chunk in chunks]
+        self.add_chunks(chunks)
+        self.save()
+
+    def remove_from_index(self, chunk_ids: list[str]) -> None:
+        self.remove_by_ids(set(chunk_ids))
+        self.save()
 
     def remove_by_ids(self, chunk_ids: set[str]) -> None:
         """按 chunk_id 移除并重建索引。"""
@@ -130,22 +162,39 @@ class BM25Index:
         self.build(remaining)
 
     def _serialize(self) -> bytes:
-        """序列化索引数据为 bytes。"""
+        """Serialize the rebuildable index payload without executable objects."""
         data = {
+            "format_version": 1,
             "chunk_ids": self._chunk_ids,
             "chunk_texts": self._chunk_texts,
             "chunk_metadatas": self._chunk_metadatas,
             "k1": self._k1,
             "b": self._b,
         }
-        return pickle.dumps(data)
+        return json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
 
     def _deserialize(self, raw: bytes) -> bool:
-        """从 bytes 反序列化并重建索引。"""
-        data = pickle.loads(raw)
-        self._k1 = data.get("k1", self._k1)
-        self._b = data.get("b", self._b)
-        chunks = list(zip(data["chunk_ids"], data["chunk_texts"], data["chunk_metadatas"]))
+        """Validate a JSON payload and rebuild the in-memory BM25 index."""
+        try:
+            data = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ValueError("invalid BM25 index payload") from exc
+        if not isinstance(data, dict) or data.get("format_version") != 1:
+            raise ValueError("unsupported BM25 index format")
+        chunk_ids = data.get("chunk_ids")
+        chunk_texts = data.get("chunk_texts")
+        chunk_metadatas = data.get("chunk_metadatas")
+        if not all(isinstance(value, list) for value in (chunk_ids, chunk_texts, chunk_metadatas)):
+            raise ValueError("invalid BM25 index collections")
+        if not (len(chunk_ids) == len(chunk_texts) == len(chunk_metadatas)):
+            raise ValueError("inconsistent BM25 index collections")
+        if not all(isinstance(item, str) for item in chunk_ids + chunk_texts):
+            raise ValueError("invalid BM25 index text values")
+        if not all(isinstance(item, dict) for item in chunk_metadatas):
+            raise ValueError("invalid BM25 index metadata")
+        self._k1 = float(data.get("k1", self._k1))
+        self._b = float(data.get("b", self._b))
+        chunks = list(zip(chunk_ids, chunk_texts, chunk_metadatas))
         self.build(chunks)
         return True
 
@@ -170,7 +219,7 @@ class BM25Index:
                 db.close()
             return
 
-        # 回退到 pickle 文件
+        # Optional file persistence uses the same safe JSON payload.
         if self._persist_path:
             path = Path(self._persist_path)
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -186,11 +235,15 @@ class BM25Index:
             try:
                 row = db.query(BM25Persist).first()
                 if row and row.data:
-                    return self._deserialize(row.data)
+                    try:
+                        return self._deserialize(row.data)
+                    except ValueError as exc:
+                        _logger.warning("Ignoring invalid BM25 database payload: %s", exc)
+                        return False
             finally:
                 db.close()
 
-        # 回退到 pickle 文件
+        # Backward-compatible path; payload contents are JSON, not pickle.
         if self._persist_path:
             path = Path(self._persist_path)
             if path.exists():
@@ -396,6 +449,12 @@ class HybridRetriever:
         返回:
             list[RetrievalResult]，按 score 降序
         """
+        if strategy not in {"dense", "sparse", "hybrid"}:
+            raise ValueError(f"未知的检索策略: {strategy}")
+        if search_filter is None:
+            raise PermissionError("authorized search filter is required for retrieval")
+        search_filter.require_retrieval_authorization()
+
         top_k = top_k or self._final_top_k
 
         # 父子索引模式：先搜 child chunks，再替换为 parent chunks
@@ -448,10 +507,9 @@ class HybridRetriever:
         from backend.core.vector_store import SearchFilter
 
         # 构建 child-only 过滤器
-        child_filter = SearchFilter(
-            kb_id=search_filter.kb_id if search_filter else None,
-            chunk_level="child",
-        )
+        if search_filter is None:
+            raise PermissionError("authorized search filter is required for retrieval")
+        child_filter = search_filter.with_updates(chunk_level="child")
 
         # 多取 child chunks（因为多个 child 可能对应同一个 parent）
         child_top_k = top_k * 3
@@ -642,7 +700,11 @@ class HybridRetriever:
         search_filter: SearchFilter | None,
     ) -> list[RetrievalResult]:
         """BM25 稀疏检索"""
-        bm25_results = self._bm25.search(query, top_k=self._initial_top_k)
+        if search_filter is None:
+            raise PermissionError("authorized search filter is required for sparse retrieval")
+        bm25_results = self._bm25.search(
+            query, top_k=self._initial_top_k, search_filter=search_filter,
+        )
 
         results: list[RetrievalResult] = []
         for chunk_id, score, meta, text in bm25_results:
@@ -725,19 +787,88 @@ class HybridRetriever:
     @staticmethod
     def _match_filter(meta: dict, search_filter: SearchFilter) -> bool:
         """检查元数据是否匹配过滤条件"""
-        if search_filter.kb_id is not None and meta.get("kb_id") != search_filter.kb_id:
-            return False
-        if search_filter.file_type is not None and meta.get("file_type") != search_filter.file_type:
-            return False
-        if search_filter.filename is not None and meta.get("filename") != search_filter.filename:
-            return False
-        if search_filter.chunk_level is not None and meta.get("chunk_level") != search_filter.chunk_level:
-            return False
-        if search_filter.doc_type is not None and meta.get("doc_type") != search_filter.doc_type:
-            return False
-        return True
+        return search_filter.matches_metadata(meta)
 
     @staticmethod
     def _chunk_meta_to_dict(meta) -> dict:
         from backend.utils.data_utils import metadata_to_dict
         return metadata_to_dict(meta)
+
+
+# =============================================================================
+# Modular RAG — 检索策略注册
+# =============================================================================
+
+from backend.core.strategy_registry import (
+    BaseRetrievalStrategy, register_retrieval_strategy,
+)
+
+
+@register_retrieval_strategy("dense")
+class DenseRetrieval(BaseRetrievalStrategy):
+    """稠密向量检索策略。"""
+
+    strategy_name = "dense"
+
+    def __init__(self, vector_store, embedding_service, **kwargs):
+        self._vs = vector_store
+        self._emb = embedding_service
+        self._top_k = kwargs.get("top_k", 20)
+
+    async def search(self, query, top_k, search_filter=None, query_embedding=None):
+        if search_filter is None:
+            raise PermissionError("authorized search filter is required for dense retrieval")
+        search_filter.require_retrieval_authorization()
+        if query_embedding is None:
+            from backend.utils.text_utils import tokenize_for_search
+            query_embedding = await self._emb.embed_query(
+                _apply_bge_prefix(query),
+            )
+        results = await self._vs.search(
+            query_embedding=query_embedding,
+            top_k=top_k or self._top_k,
+            search_filter=search_filter,
+        )
+        return [
+            RetrievalResult(
+                chunk_id=r.chunk_id, content=r.text,
+                metadata=r.metadata, score=r.score, source="dense",
+            )
+            for r in results
+        ]
+
+
+@register_retrieval_strategy("sparse")
+class SparseRetrieval(BaseRetrievalStrategy):
+    """稀疏检索策略（BM25）。"""
+
+    strategy_name = "sparse"
+
+    def __init__(self, bm25_index, **kwargs):
+        self._bm25 = bm25_index
+
+    async def search(self, query, top_k, search_filter=None, query_embedding=None):
+        if search_filter is None:
+            raise PermissionError("authorized search filter is required for sparse retrieval")
+        search_filter.require_retrieval_authorization()
+        bm25_results = self._bm25.search(
+            query, top_k=top_k, search_filter=search_filter,
+        )
+        from backend.core.vector_store import SearchFilter
+        sf = search_filter
+
+        results = []
+        for chunk_id, score, meta, text in bm25_results:
+            if sf and not HybridRetriever._match_filter(meta, sf):
+                continue
+            results.append(RetrievalResult(
+                chunk_id=chunk_id, content=text,
+                metadata=meta, score=score, source="sparse",
+            ))
+        return results
+
+
+def _apply_bge_prefix(query: str) -> str:
+    if query.startswith("Represent this sentence"):
+        return query
+    return f"Represent this sentence for searching relevant passages: {query}"

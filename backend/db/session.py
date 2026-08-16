@@ -85,7 +85,56 @@ def _migrate_columns():
                     logger.warning("迁移列 %s.%s 失败（可能已存在）: %s", table_name, column.name, e)
 
 
+def _ensure_default_tenant() -> None:
+    """Create the compatibility tenant before legacy rows are backfilled."""
+    from backend.models.user import Tenant
+
+    with SessionLocal() as db:
+        tenant = db.query(Tenant).filter(Tenant.id == 1).first()
+        if tenant is None:
+            db.add(Tenant(id=1, name="Default Tenant", slug="default"))
+            db.commit()
+
+
+def _backfill_tenant_ids() -> None:
+    """Assign legacy rows to the compatibility tenant after adding columns."""
+    inspector = inspect(engine)
+    existing_tables = set(inspector.get_table_names())
+    with engine.begin() as conn:
+        for table_name in ("users", "knowledge_bases", "documents", "feedbacks", "query_logs"):
+            if table_name not in existing_tables:
+                continue
+            columns = {column["name"] for column in inspector.get_columns(table_name)}
+            if "tenant_id" in columns:
+                conn.execute(text(f"UPDATE {table_name} SET tenant_id = 1 WHERE tenant_id IS NULL"))
+
+
+def _validate_schema() -> None:
+    """Fail fast when a production database has not been migrated."""
+    inspector = inspect(engine)
+    existing_tables = set(inspector.get_table_names())
+    missing: list[str] = []
+    for table_name, table in Base.metadata.tables.items():
+        if table_name not in existing_tables:
+            missing.append(table_name)
+            continue
+        existing_columns = {column["name"] for column in inspector.get_columns(table_name)}
+        missing.extend(
+            f"{table_name}.{column.name}" for column in table.columns
+            if column.name not in existing_columns
+        )
+    if missing:
+        preview = ", ".join(missing[:12])
+        raise RuntimeError(f"Database schema is out of date; run 'alembic upgrade head'. Missing: {preview}")
+
+
 def init_db():
-    """创建所有表（启动时调用）。"""
-    Base.metadata.create_all(bind=engine)
-    _migrate_columns()
+    """Create tables and run compatibility migrations for SQLite only."""
+    if engine.dialect.name == "sqlite":
+        Base.metadata.create_all(bind=engine)
+        _ensure_default_tenant()
+        _migrate_columns()
+    else:
+        _validate_schema()
+        _ensure_default_tenant()
+    _backfill_tenant_ids()

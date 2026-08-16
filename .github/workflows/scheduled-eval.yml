@@ -1,0 +1,14 @@
+name: Scheduled RAG Evaluation
+
+on:
+  schedule:
+    - cron: "0 18 * * 0"
+  workflow_dispatch:
+
+jobs:
+  drift:
+    uses: ./.github/workflows/rag-full-eval.yml
+    with:
+      adapter_factory: backend.evaluation.runtime_adapter:create_adapter
+      judge_factory: backend.evaluation.runtime_judge:create_judge
+    secrets: inherit

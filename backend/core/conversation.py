@@ -47,6 +47,8 @@ class ConversationSession:
     session_id: str
     kb_id: int
     user_id: int = 0                   # 所属用户
+    rag_mode: str = "standard"
+    retrieval_backend: str = "retrieval-pipeline"
     messages: list[Message] = field(default_factory=list)
     created_at: str = ""
     updated_at: str = ""
@@ -60,7 +62,10 @@ class BaseConversationStore(ABC):
     """对话存储抽象基类。"""
 
     @abstractmethod
-    async def create_session(self, kb_id: int, user_id: int = 0) -> ConversationSession:
+    async def create_session(
+        self, kb_id: int, user_id: int = 0,
+        rag_mode: str = "standard", retrieval_backend: str = "retrieval-pipeline",
+    ) -> ConversationSession:
         ...
 
     @abstractmethod
@@ -94,12 +99,15 @@ class MemoryStore(BaseConversationStore):
     def __init__(self):
         self._sessions: dict[str, ConversationSession] = {}
 
-    async def create_session(self, kb_id: int, user_id: int = 0) -> ConversationSession:
+    async def create_session(
+        self, kb_id: int, user_id: int = 0,
+        rag_mode: str = "standard", retrieval_backend: str = "retrieval-pipeline",
+    ) -> ConversationSession:
         now = datetime.utcnow().isoformat()
         session = ConversationSession(
             session_id=str(uuid.uuid4()),
             kb_id=kb_id,
-            user_id=user_id,
+            user_id=user_id, rag_mode=rag_mode, retrieval_backend=retrieval_backend,
             created_at=now,
             updated_at=now,
         )
@@ -160,6 +168,8 @@ class DatabaseStore(BaseConversationStore):
                 session_id TEXT PRIMARY KEY,
                 kb_id INTEGER NOT NULL,
                 user_id INTEGER DEFAULT 0,
+                rag_mode TEXT NOT NULL DEFAULT 'standard',
+                retrieval_backend TEXT NOT NULL DEFAULT 'retrieval-pipeline',
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
             );
@@ -174,6 +184,13 @@ class DatabaseStore(BaseConversationStore):
             );
             CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id);
         """)
+        existing = {row[1] for row in conn.execute("PRAGMA table_info(sessions)").fetchall()}
+        if "rag_mode" not in existing:
+            conn.execute("ALTER TABLE sessions ADD COLUMN rag_mode TEXT NOT NULL DEFAULT 'standard'")
+        if "retrieval_backend" not in existing:
+            conn.execute(
+                "ALTER TABLE sessions ADD COLUMN retrieval_backend TEXT NOT NULL DEFAULT 'retrieval-pipeline'"
+            )
         conn.commit()
 
     def _get_conn(self) -> sqlite3.Connection:
@@ -182,7 +199,10 @@ class DatabaseStore(BaseConversationStore):
         conn.row_factory = sqlite3.Row
         return conn
 
-    async def create_session(self, kb_id: int, user_id: int = 0) -> ConversationSession:
+    async def create_session(
+        self, kb_id: int, user_id: int = 0,
+        rag_mode: str = "standard", retrieval_backend: str = "retrieval-pipeline",
+    ) -> ConversationSession:
         now = datetime.utcnow().isoformat()
         session_id = str(uuid.uuid4())
 
@@ -190,13 +210,18 @@ class DatabaseStore(BaseConversationStore):
             conn = self._get_conn()
             try:
                 conn.execute(
-                    "INSERT INTO sessions (session_id, kb_id, user_id, created_at, updated_at) VALUES (?,?,?,?,?)",
-                    (session_id, kb_id, user_id, now, now),
+                    "INSERT INTO sessions (session_id, kb_id, user_id, rag_mode, retrieval_backend, created_at, updated_at) "
+                    "VALUES (?,?,?,?,?,?,?)",
+                    (session_id, kb_id, user_id, rag_mode, retrieval_backend, now, now),
                 )
                 conn.commit()
             finally:
                 conn.close()
-            return ConversationSession(session_id=session_id, kb_id=kb_id, user_id=user_id, created_at=now, updated_at=now)
+            return ConversationSession(
+                session_id=session_id, kb_id=kb_id, user_id=user_id,
+                rag_mode=rag_mode, retrieval_backend=retrieval_backend,
+                created_at=now, updated_at=now,
+            )
 
         return await asyncio.get_event_loop().run_in_executor(None, _do)
 
@@ -216,6 +241,11 @@ class DatabaseStore(BaseConversationStore):
                 session_id=row["session_id"],
                 kb_id=row["kb_id"],
                 user_id=row["user_id"] if "user_id" in row.keys() else 0,
+                rag_mode=row["rag_mode"] if "rag_mode" in row.keys() else "standard",
+                retrieval_backend=(
+                    row["retrieval_backend"] if "retrieval_backend" in row.keys()
+                    else "retrieval-pipeline"
+                ),
                 messages=msgs,
                 created_at=row["created_at"],
                 updated_at=row["updated_at"],
@@ -311,6 +341,11 @@ class DatabaseStore(BaseConversationStore):
                         session_id=row["session_id"],
                         kb_id=row["kb_id"],
                         user_id=row["user_id"] if "user_id" in row.keys() else 0,
+                        rag_mode=row["rag_mode"] if "rag_mode" in row.keys() else "standard",
+                        retrieval_backend=(
+                            row["retrieval_backend"] if "retrieval_backend" in row.keys()
+                            else "retrieval-pipeline"
+                        ),
                         messages=messages,
                         created_at=row["created_at"],
                         updated_at=row["updated_at"],
@@ -479,9 +514,12 @@ class ConversationManager:
 
     # -- 对话管理 -----------------------------------------------------------
 
-    async def create_session(self, kb_id: int, user_id: int = 0) -> ConversationSession:
+    async def create_session(
+        self, kb_id: int, user_id: int = 0,
+        rag_mode: str = "standard", retrieval_backend: str = "retrieval-pipeline",
+    ) -> ConversationSession:
         """创建新会话"""
-        return await self._store.create_session(kb_id, user_id)
+        return await self._store.create_session(kb_id, user_id, rag_mode, retrieval_backend)
 
     async def get_session(self, session_id: str) -> ConversationSession | None:
         """获取会话"""
@@ -522,6 +560,7 @@ class ConversationManager:
         self,
         query: str,
         session_id: str,
+        rewrite_enabled: bool | None = None,
     ) -> tuple[str, str, bool]:
         """处理用户问题：改写 + 记录。
 
@@ -534,7 +573,8 @@ class ConversationManager:
         """
         history = await self._store.get_history(session_id)
 
-        if self._rewrite_enabled and self._rewriter:
+        should_rewrite = self._rewrite_enabled if rewrite_enabled is None else rewrite_enabled
+        if should_rewrite and self._rewriter:
             rewritten, was_rewritten = await self._rewriter.rewrite_if_needed(
                 query, history,
                 detect=self._rewrite_detect,
@@ -587,3 +627,41 @@ class ConversationManager:
     @property
     def max_turns(self) -> int:
         return self._max_turns
+
+
+# =============================================================================
+# Modular RAG — Rewriter 策略注册
+# =============================================================================
+
+from backend.core.strategy_registry import BaseQueryRewriter, register_query_rewriter
+
+
+@register_query_rewriter("llm")
+class _LLMQueryRewriter(BaseQueryRewriter):
+    """LLM 改写策略 — 包装 QueryRewriter，统一接口。"""
+
+    strategy_name = "llm"
+
+    def __init__(self, llm_client=None, model="", rewrite_detect=True, **_kwargs):
+        self._rewriter = QueryRewriter(llm_client, model) if llm_client else None
+        self._detect = rewrite_detect
+
+    async def rewrite(self, query, history=None):
+        if self._rewriter is None:
+            return query, False
+        from openai import AsyncOpenAI
+        if not isinstance(history, list):
+            return query, False
+        msgs = [Message(role=m.get("role", "user"), content=m.get("content", ""))
+                for m in history] if history else []
+        return await self._rewriter.rewrite_if_needed(query, msgs, detect=self._detect)
+
+
+@register_query_rewriter("passthrough")
+class _PassthroughRewriter(BaseQueryRewriter):
+    """不做改写，直接透传（速度优先）。"""
+
+    strategy_name = "passthrough"
+
+    async def rewrite(self, query, history=None):
+        return query, False

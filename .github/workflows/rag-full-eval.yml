@@ -1,0 +1,73 @@
+name: RAG Full Evaluation
+
+on:
+  push:
+    branches: [main, master]
+    paths: ["backend/**", "evaluation/**", "scripts/**"]
+  workflow_dispatch:
+    inputs:
+      adapter_factory:
+        description: "Production evaluation adapter factory (module:function)"
+        required: true
+        type: string
+      judge_factory:
+        description: "Judge factory (module:function)"
+        required: true
+        type: string
+  workflow_call:
+    inputs:
+      adapter_factory:
+        required: true
+        type: string
+      judge_factory:
+        required: true
+        type: string
+    secrets:
+      LLM_API_KEY:
+        required: false
+      EMBEDDING_API_KEY:
+        required: false
+
+jobs:
+  full:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python scripts/validate_eval_dataset.py evaluation/datasets/golden_v1.jsonl --require-approved --require-target-distribution
+      - name: Validate evaluation runtime factories
+        shell: bash
+        env:
+          ADAPTER_FACTORY: ${{ inputs.adapter_factory || vars.RAG_EVAL_ADAPTER_FACTORY }}
+          JUDGE_FACTORY: ${{ inputs.judge_factory || vars.RAG_EVAL_JUDGE_FACTORY }}
+        run: |
+          test -n "$ADAPTER_FACTORY" || { echo "RAG evaluation adapter factory is not configured"; exit 1; }
+          test -n "$JUDGE_FACTORY" || { echo "RAG evaluation Judge factory is not configured"; exit 1; }
+      - name: Run production graph evaluation
+        env:
+          ADAPTER_FACTORY: ${{ inputs.adapter_factory || vars.RAG_EVAL_ADAPTER_FACTORY }}
+          JUDGE_FACTORY: ${{ inputs.judge_factory || vars.RAG_EVAL_JUDGE_FACTORY }}
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          EMBEDDING_API_KEY: ${{ secrets.EMBEDDING_API_KEY }}
+          LANGFUSE_ENABLED: "false"
+        run: >-
+          python -m evaluation.run
+          --dataset evaluation/datasets/golden_v1.jsonl
+          --config evaluation/configs/eval.yaml
+          --quality-gate-config evaluation/configs/quality_gate.yaml
+          --baseline evaluation/baselines/baseline_v1.json
+          --adapter-factory "$ADAPTER_FACTORY"
+          --judge-factory "$JUDGE_FACTORY"
+          --mode standard
+          --output-dir artifacts/evaluation/full
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rag-full-${{ github.sha }}
+          path: artifacts/evaluation/full
+          retention-days: 30

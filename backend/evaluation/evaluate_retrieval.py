@@ -16,32 +16,33 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from evaluation.metrics.retrieval import (
+    hit_rate_at_k as _hit_rate_at_k,
+    ndcg_at_k as _ndcg_at_k,
+    precision_at_k as _precision_at_k,
+    recall_at_k as _recall_at_k,
+    mrr as _mrr,
+)
+
 
 def hit_at_k(retrieved: list[str], relevant: set[str], k: int) -> float:
-    """Hit@K：前 K 个结果中是否包含至少一个相关文档。"""
-    return 1.0 if any(doc_id in relevant for doc_id in retrieved[:k]) else 0.0
+    """Legacy alias for the unified Hit Rate implementation."""
+    return _hit_rate_at_k(retrieved, relevant, k)
 
 
 def precision_at_k(retrieved: list[str], relevant: set[str], k: int) -> float:
-    """Precision@K：前 K 个结果中相关文档的比例。"""
-    top_k = retrieved[:k]
-    hits = sum(1 for doc_id in top_k if doc_id in relevant)
-    return hits / k if k > 0 else 0.0
+    """Legacy alias for the unified Precision@K implementation."""
+    return _precision_at_k(retrieved, relevant, k)
 
 
 def recall_at_k(retrieved: list[str], relevant: set[str], k: int) -> float:
-    """Recall@K：前 K 个结果中召回了多少相关文档（去重计数）。"""
-    top_k = retrieved[:k]
-    hits = len(set(top_k) & relevant)
-    return min(hits / len(relevant), 1.0) if relevant else 0.0
+    """Legacy alias for the unified Recall@K implementation."""
+    return _recall_at_k(retrieved, relevant, k)
 
 
 def mrr(retrieved: list[str], relevant: set[str]) -> float:
-    """MRR (Mean Reciprocal Rank)：第一个相关文档的排名倒数。"""
-    for i, doc_id in enumerate(retrieved):
-        if doc_id in relevant:
-            return 1.0 / (i + 1)
-    return 0.0
+    """Legacy alias for the unified MRR implementation."""
+    return _mrr(retrieved, relevant)
 
 
 def average_precision(retrieved: list[str], relevant: set[str]) -> float:
@@ -57,7 +58,12 @@ def average_precision(retrieved: list[str], relevant: set[str]) -> float:
     return sum_precision / len(relevant)
 
 
-def evaluate_retrieval(test_data: list[dict], db=None) -> dict:
+def ndcg_at_k(retrieved: list[str], relevant: set[str], k: int) -> float:
+    """Legacy alias for the unified nDCG@K implementation."""
+    return _ndcg_at_k(retrieved, relevant, k)
+
+
+def evaluate_retrieval(test_data: list[dict], db=None, security_context=None) -> dict:
     """执行检索评估。
 
     参数:
@@ -78,37 +84,52 @@ def evaluate_retrieval(test_data: list[dict], db=None) -> dict:
         results[f"hit@{k}"] = 0.0
         results[f"precision@{k}"] = 0.0
         results[f"recall@{k}"] = 0.0
+        results[f"ndcg@{k}"] = 0.0
     results["mrr"] = 0.0
     results["map"] = 0.0
 
-    for item in test_data:
-        query = item["query"]
-        relevant = set(item.get("relevant_doc_ids", []))
-        retrieved = item.get("retrieved_doc_ids", [])
+    retrieval_runner = None
+    try:
+        for item in test_data:
+            query = item["query"]
+            relevant = set(item.get("relevant_doc_ids", []))
+            retrieved = item.get("retrieved_doc_ids", [])
 
-        # 如果没有预计算的 retrieved_ids，需要实际运行检索
-        if not retrieved and db:
-            retrieved = _run_retrieval(query, item.get("kb_id"))
+            # Reuse expensive embedding/vector clients and one event loop per evaluation run.
+            if not retrieved and db:
+                if retrieval_runner is None:
+                    retrieval_runner = _RetrievalRunner()
+                kb_id = item.get("kb_id")
+                item_context = security_context.get(kb_id) if isinstance(security_context, dict) else security_context
+                retrieved = retrieval_runner.run(
+                    query, kb_id, item_context, item.get("strategy", "hybrid"),
+                )
 
-        query_result = {"query": query, "num_relevant": len(relevant)}
+            query_result = {"query": query, "num_relevant": len(relevant)}
 
-        for k in k_values:
-            h = hit_at_k(retrieved, relevant, k)
-            p = precision_at_k(retrieved, relevant, k)
-            r = recall_at_k(retrieved, relevant, k)
-            results[f"hit@{k}"] += h
-            results[f"precision@{k}"] += p
-            results[f"recall@{k}"] += r
-            query_result[f"hit@{k}"] = round(h, 4)
-            query_result[f"precision@{k}"] = round(p, 4)
-            query_result[f"recall@{k}"] = round(r, 4)
+            for k in k_values:
+                h = hit_at_k(retrieved, relevant, k)
+                p = precision_at_k(retrieved, relevant, k)
+                r = recall_at_k(retrieved, relevant, k)
+                ndcg = ndcg_at_k(retrieved, relevant, k)
+                results[f"hit@{k}"] += h
+                results[f"precision@{k}"] += p
+                results[f"recall@{k}"] += r
+                results[f"ndcg@{k}"] += ndcg
+                query_result[f"hit@{k}"] = round(h, 4)
+                query_result[f"precision@{k}"] = round(p, 4)
+                query_result[f"recall@{k}"] = round(r, 4)
+                query_result[f"ndcg@{k}"] = round(ndcg, 4)
 
-        query_result["mrr"] = round(mrr(retrieved, relevant), 4)
-        query_result["ap"] = round(average_precision(retrieved, relevant), 4)
-        results["mrr"] += query_result["mrr"]
-        results["map"] += query_result["ap"]
+            query_result["mrr"] = round(mrr(retrieved, relevant), 4)
+            query_result["ap"] = round(average_precision(retrieved, relevant), 4)
+            results["mrr"] += query_result["mrr"]
+            results["map"] += query_result["ap"]
 
-        results["queries"].append(query_result)
+            results["queries"].append(query_result)
+    finally:
+        if retrieval_runner is not None:
+            retrieval_runner.close()
 
     # 取平均
     n = max(1, len(test_data))
@@ -116,37 +137,53 @@ def evaluate_retrieval(test_data: list[dict], db=None) -> dict:
         results[f"hit@{k}"] = round(results[f"hit@{k}"] / n, 4)
         results[f"precision@{k}"] = round(results[f"precision@{k}"] / n, 4)
         results[f"recall@{k}"] = round(results[f"recall@{k}"] / n, 4)
+        results[f"ndcg@{k}"] = round(results[f"ndcg@{k}"] / n, 4)
     results["mrr"] = round(results["mrr"] / n, 4)
     results["map"] = round(results["map"] / n, 4)
 
     return results
 
 
-def _run_retrieval(query: str, kb_id: int | None = None) -> list[str]:
-    """实际运行检索，返回 chunk_id 列表。"""
-    try:
+class _RetrievalRunner:
+    def __init__(self):
         from backend.config.settings import (
             EMBEDDING_CONFIG, EMBEDDING_CACHE_CONFIG,
             VECTOR_STORE_CONFIG, RETRIEVAL_CONFIG,
         )
         from backend.core.embedding import EmbeddingService
-        from backend.core.vector_store import create_vector_store, SearchFilter
+        from backend.core.vector_store import create_vector_store
         from backend.core.retrieval import HybridRetriever
         import asyncio
 
+        self._loop = asyncio.new_event_loop()
         emb_service = EmbeddingService(
             provider=EMBEDDING_CONFIG["provider"],
             config=EMBEDDING_CONFIG,
             cache_config=EMBEDDING_CACHE_CONFIG,
         )
         vs = create_vector_store(VECTOR_STORE_CONFIG["provider"], VECTOR_STORE_CONFIG)
-        retriever = HybridRetriever(vs, emb_service, RETRIEVAL_CONFIG)
+        self._retriever = HybridRetriever(vs, emb_service, RETRIEVAL_CONFIG)
 
-        search_filter = SearchFilter(kb_id=kb_id) if kb_id else None
-        loop = asyncio.new_event_loop()
-        results = loop.run_until_complete(
-            retriever.retrieve(query, search_filter, top_k=20)
+    def run(self, query: str, kb_id: int | None, security_context, strategy: str) -> list[str]:
+        from backend.core.vector_store import SearchFilter
+        search_filter = SearchFilter.from_security_context(security_context, kb_id=kb_id)
+        results = self._loop.run_until_complete(
+            self._retriever.retrieve(query, search_filter, top_k=20, strategy=strategy)
         )
         return [r.chunk_id for r in results]
+
+    def close(self) -> None:
+        self._loop.close()
+
+
+def _run_retrieval(query: str, kb_id: int | None = None, security_context=None, strategy: str = "hybrid") -> list[str]:
+    """Compatibility wrapper for one-off retrieval evaluation."""
+    runner = None
+    try:
+        runner = _RetrievalRunner()
+        return runner.run(query, kb_id, security_context, strategy)
     except Exception:
         return []
+    finally:
+        if runner is not None:
+            runner.close()

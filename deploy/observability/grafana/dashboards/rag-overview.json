@@ -1,0 +1,15 @@
+{
+  "uid": "rag-overview",
+  "title": "RAG System Overview",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "time": {"from": "now-6h", "to": "now"},
+  "panels": [
+    {"id": 1, "type": "timeseries", "title": "Request Rate", "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"expr": "sum(rate(rag_requests_total[5m]))"}], "gridPos": {"h": 8, "w": 8, "x": 0, "y": 0}},
+    {"id": 2, "type": "timeseries", "title": "Latency P50/P95/P99", "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"expr": "histogram_quantile(0.50, sum by (le) (rate(rag_request_duration_seconds_bucket[5m])))", "legendFormat": "P50"}, {"expr": "histogram_quantile(0.95, sum by (le) (rate(rag_request_duration_seconds_bucket[5m])))", "legendFormat": "P95"}, {"expr": "histogram_quantile(0.99, sum by (le) (rate(rag_request_duration_seconds_bucket[5m])))", "legendFormat": "P99"}], "gridPos": {"h": 8, "w": 8, "x": 8, "y": 0}},
+    {"id": 3, "type": "timeseries", "title": "RAG Stage Latency", "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"expr": "histogram_quantile(0.95, sum by (le, stage) (rate(rag_stage_duration_seconds_bucket[5m])))", "legendFormat": "{{stage}}"}], "gridPos": {"h": 8, "w": 8, "x": 16, "y": 0}},
+    {"id": 4, "type": "timeseries", "title": "Citation and Faithfulness", "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"expr": "histogram_quantile(0.50, sum by (le, metric) (rate(rag_quality_score_bucket[15m])))", "legendFormat": "{{metric}}"}], "gridPos": {"h": 8, "w": 12, "x": 0, "y": 8}},
+    {"id": 5, "type": "timeseries", "title": "Document Ingestion", "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"expr": "sum by (result) (rate(rag_ingestion_duration_seconds_count[15m]))", "legendFormat": "{{result}}"}], "gridPos": {"h": 8, "w": 12, "x": 12, "y": 8}}
+  ]
+}

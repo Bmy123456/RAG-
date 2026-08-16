@@ -1,0 +1,33 @@
+name: RAG Fast Evaluation
+
+on:
+  pull_request:
+    branches: [main, master]
+    paths: ["backend/**", "evaluation/**", "scripts/**", "tests/**"]
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        mode: [standard, agentic]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install pyyaml pytest
+      - run: python scripts/validate_eval_dataset.py evaluation/datasets/golden_smoke.jsonl
+      - name: Run deterministic smoke evaluation
+        run: >-
+          python -m evaluation.run
+          --dataset evaluation/datasets/golden_smoke.jsonl
+          --mode ${{ matrix.mode }}
+          --fixtures evaluation/fixtures/offline_smoke_results.jsonl
+          --output-dir artifacts/evaluation/${{ matrix.mode }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rag-fast-${{ matrix.mode }}-${{ github.sha }}
+          path: artifacts/evaluation/${{ matrix.mode }}

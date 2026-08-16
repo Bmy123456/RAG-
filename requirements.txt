@@ -66,3 +66,21 @@ ragas
 # 测试
 pytest>=8.0
 httpx
+e2b-code-interpreter
+boto3
+
+# Observability and production runtime
+prometheus-client>=0.20
+opentelemetry-api>=1.27
+opentelemetry-sdk>=1.27
+opentelemetry-exporter-otlp-proto-grpc>=1.27
+opentelemetry-instrumentation-fastapi>=0.48b0
+opentelemetry-instrumentation-httpx>=0.48b0
+opentelemetry-instrumentation-sqlalchemy>=0.48b0
+opentelemetry-instrumentation-redis>=0.48b0
+langfuse>=2.50
+psycopg[binary]>=3.2
+alembic>=1.13
+redis>=5.0
+celery[redis]>=5.4
+cryptography>=43.0

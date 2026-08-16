@@ -10,7 +10,6 @@
 from __future__ import annotations
 
 import logging
-import sys
 
 
 # 默认格式
@@ -35,12 +34,7 @@ def get_logger(name: str, level: int | None = None) -> logging.Logger:
 
     if name not in _initialized:
         logger.setLevel(level or logging.INFO)
-        logger.propagate = False  # 避免重复输出
-
-        handler = logging.StreamHandler(sys.stdout)
-        handler.setLevel(level or logging.INFO)
-        handler.setFormatter(logging.Formatter(_DEFAULT_FORMAT, datefmt=_DEFAULT_DATE_FORMAT))
-        logger.addHandler(handler)
+        logger.propagate = True
 
         _initialized.add(name)
 

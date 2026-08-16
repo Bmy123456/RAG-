@@ -12,6 +12,7 @@ import {
   uploadDocument, deleteDocument, batchDeleteDocs, batchRetryDocs,
 } from '../../api/knowledgeBase'
 import DocumentList from './DocumentList'
+import FAQManager from './FAQManager'
 import type { KnowledgeBase, Document } from '../../api/knowledgeBase'
 
 const { Title, Text } = Typography
@@ -116,7 +117,7 @@ export default function KnowledgeBasePage() {
   const handleDeleteDoc = async (docId: number) => {
     if (!selectedKb) return
     try {
-      await deleteDocument(selectedKb.id, docId)
+      await deleteDocument(docId)
       message.success('已删除')
       loadDocs(selectedKb.id)
     } catch {
@@ -264,6 +265,7 @@ export default function KnowledgeBasePage() {
                 onBatchDelete={handleBatchDelete}
                 onBatchRetry={handleBatchRetry}
               />
+              <FAQManager kbId={selectedKb.id} documents={docs} />
             </>
           ) : (
             <Empty description="请从左侧选择一个知识库" />

@@ -1,12 +1,13 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
-import { Layout, Select, Typography, Divider, message, Spin, Empty, Button, Drawer } from 'antd'
+import { Layout, Select, Typography, Divider, message, Spin, Empty, Button, Drawer, Checkbox, Tooltip } from 'antd'
 import { DatabaseOutlined, MenuOutlined } from '@ant-design/icons'
 import MessageList from './MessageList'
 import ChatInput from './ChatInput'
 import SessionList from '../../components/SessionList'
 import { useChatStore } from '../../stores/chatStore'
 import { listKbs } from '../../api/knowledgeBase'
-import { streamChat } from '../../api/chat'
+import { listAgentTools, streamChat } from '../../api/chat'
+import type { AgentToolInfo, ExternalToolName } from '../../api/chat'
 import type { KnowledgeBase } from '../../api/knowledgeBase'
 
 const { Sider, Content } = Layout
@@ -17,6 +18,8 @@ export default function ChatPage() {
   const [loadingKbs, setLoadingKbs] = useState(true)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [isMobile, setIsMobile] = useState(window.innerWidth < 768)
+  const [agentTools, setAgentTools] = useState<AgentToolInfo[]>([])
+  const [allowedTools, setAllowedTools] = useState<ExternalToolName[]>([])
   const abortRef = useRef<AbortController | null>(null)
 
   useEffect(() => {
@@ -25,11 +28,15 @@ export default function ChatPage() {
     return () => window.removeEventListener('resize', handleResize)
   }, [])
 
+  useEffect(() => {
+    listAgentTools().then(setAgentTools).catch(() => setAgentTools([]))
+  }, [])
+
   const {
-    kbId, kbName, sessionId, messages,
-    streaming, streamingAnswer, streamingSources,
+    kbId, kbName, sessionId, messages, ragMode, retrievalBackend,
+    streaming, streamingAnswer, streamingSources, streamingTrace, streamingAgentTrace,
     setKb, addMessage, startStream, appendToken,
-    setSources, finishStream, cancelStream, setSession,
+    setSources, setTrace, addAgentEvent, finishStream, cancelStream, setSession, setRagMode,
   } = useChatStore()
 
   useEffect(() => {
@@ -39,7 +46,7 @@ export default function ChatPage() {
         setKbs(data)
         // 如果没有选中知识库且有可用的，自动选第一个
         if (!kbId && data.length > 0) {
-          setKb(data[0].id, data[0].name)
+          setKb(data[0].id, data[0].name, data[0].retrieval_backend)
         }
       } catch {
         /* ignore */
@@ -52,23 +59,29 @@ export default function ChatPage() {
 
   const handleKbChange = (value: number) => {
     const kb = kbs.find((k) => k.id === value)
-    if (kb) setKb(kb.id, kb.name)
+    if (kb) setKb(kb.id, kb.name, kb.retrieval_backend)
   }
 
   const handleSend = useCallback(
     async (text: string) => {
       addMessage({ role: 'user', content: text })
       startStream()
+      abortRef.current = new AbortController()
 
       await streamChat(
         {
           question: text,
           kb_id: kbId,
           session_id: sessionId,
-          strategy: 'hybrid',
+          strategy: 'auto',
+          rag_mode: ragMode,
+          retrieval_backend: retrievalBackend,
+          allowed_tools: allowedTools,
         },
         (token) => appendToken(token),
         (sources) => setSources(sources),
+        (trace) => setTrace(trace),
+        (event) => addAgentEvent(event),
         (sid) => {
           if (!sessionId) setSession(sid)
         },
@@ -76,10 +89,14 @@ export default function ChatPage() {
         (err) => {
           message.error(`对话出错: ${err.message}`)
           cancelStream()
-        }
+        },
+        abortRef.current.signal,
       )
+      abortRef.current = null
+      setAllowedTools([])
     },
-    [kbId, sessionId, addMessage, startStream, appendToken, setSources, finishStream, cancelStream, setSession]
+    [kbId, sessionId, ragMode, retrievalBackend, addMessage, startStream, appendToken,
+      setSources, setTrace, addAgentEvent, finishStream, cancelStream, setSession, allowedTools]
   )
 
   const handleCancel = () => {
@@ -169,6 +186,32 @@ export default function ChatPage() {
             <Button type="text" icon={<MenuOutlined />} onClick={() => setSidebarOpen(true)} />
           )}
           <Text strong>{kbName || '未选择知识库'}</Text>
+          <Select
+            size="small"
+            value={ragMode}
+            disabled={streaming}
+            onChange={(mode) => {
+              setAllowedTools([])
+              setRagMode(mode)
+            }}
+            style={{ width: 145, marginLeft: 'auto' }}
+            options={[
+              { value: 'standard', label: '普通 RAG' },
+              { value: 'agentic', label: 'Agentic RAG' },
+            ]}
+          />
+          {ragMode === 'agentic' && agentTools.filter((tool) => tool.requires_authorization).map((tool) => {
+            const name = tool.name as ExternalToolName
+            return <Tooltip key={tool.name} title={!tool.available ? tool.disabled_reason : tool.description}>
+              <Checkbox
+                disabled={streaming || !tool.available}
+                checked={allowedTools.includes(name)}
+                onChange={(event) => setAllowedTools((current) => event.target.checked
+                  ? [...current.filter((item) => item !== name), name]
+                  : current.filter((item) => item !== name))}
+              >{tool.name === 'web_search' ? '联网搜索' : '代码执行'}</Checkbox>
+            </Tooltip>
+          })}
           {sessionId && !isMobile && (
             <Text type="secondary" style={{ marginLeft: 12, fontSize: 12 }}>
               会话: {sessionId.slice(0, 8)}…
@@ -181,6 +224,8 @@ export default function ChatPage() {
           messages={messages}
           streamingAnswer={streamingAnswer}
           streamingSources={streamingSources}
+          streamingTrace={streamingTrace}
+          streamingAgentTrace={streamingAgentTrace}
           streaming={streaming}
         />
 

@@ -63,6 +63,7 @@ pnpm dev
 ### Docker
 
 ```bash
+# 生产密钥必须显式配置，详见 .env.example
 docker-compose up -d
 ```
 
@@ -78,6 +79,7 @@ pnpm build
 cd ..
 
 # 启动后端（自动托管 frontend dist/ 静态文件）
+alembic upgrade head  # PostgreSQL/生产环境先执行迁移；SQLite 开发模式可省略
 uvicorn backend.main:app --host 0.0.0.0 --port 8000
 ```
 
@@ -100,8 +102,8 @@ python scripts/ingest_k8s.py --lang en --category concepts tasks tutorials refer
 # 仅解析不入库（调试）
 python scripts/ingest_k8s.py --dry-run --max-files 10
 
-# 验证入库质量
-python scripts/verify_k8s_quality.py --kb-id 6
+# 验证入库质量（TOKEN 为登录接口返回的 access_token）
+curl -H "Authorization: Bearer $TOKEN" http://localhost:8000/api/kb/6/verify
 
 # 离线评估
 python scripts/run_eval_pipeline.py --max-samples 10 --skip-ragas

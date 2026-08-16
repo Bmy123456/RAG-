@@ -34,6 +34,11 @@ router = APIRouter(prefix="/api/evaluation", tags=["evaluation"])
 # ---------------------------------------------------------------------------
 
 class FeedbackRequest(BaseModel):
+    trace_id: str | None = None
+    request_id: str | None = None
+    claims_json: str | None = None
+    citations_json: str | None = None
+    answer_mode: str | None = None
     session_id: str
     message_index: int = 0
     feedback_type: str          # useful / useless / correction
@@ -65,8 +70,25 @@ def submit_feedback(
     if data.feedback_type == "correction" and not data.correction:
         raise HTTPException(status_code=400, detail="提交纠正时请填写正确答案")
 
+    from backend.models.feedback import QueryLog
+    related_query = None
+    if data.trace_id:
+        related_query = db.query(QueryLog).filter(
+            QueryLog.trace_id == data.trace_id,
+            QueryLog.tenant_id == user.tenant_id,
+        ).first()
+    if related_query is None:
+        related_query = db.query(QueryLog).filter(
+            QueryLog.session_id == data.session_id,
+            QueryLog.tenant_id == user.tenant_id,
+        ).order_by(QueryLog.created_at.desc()).first()
+
     fb = create_feedback(
         db,
+        tenant_id=user.tenant_id,
+        trace_id=data.trace_id or getattr(related_query, "trace_id", None),
+        request_id=data.request_id or getattr(related_query, "request_id", None),
+        user_id_hash=getattr(related_query, "user_id_hash", None),
         session_id=data.session_id,
         feedback_type=data.feedback_type,
         message_index=data.message_index,
@@ -77,7 +99,18 @@ def submit_feedback(
         user_id=user.id,
         kb_id=data.kb_id,
         sources_json=data.sources_json,
+        claims_json=data.claims_json,
+        citations_json=data.citations_json,
+        answer_mode=data.answer_mode,
     )
+    trace_id = data.trace_id or getattr(related_query, "trace_id", None)
+    if trace_id:
+        try:
+            from backend.monitoring.langfuse_tracer import get_tracer
+            value = 1.0 if data.feedback_type == "useful" else 0.0
+            get_tracer().add_score(trace_id, "user_feedback", value, data.reason or data.correction or "")
+        except Exception:
+            pass
     return fb.to_dict()
 
 
@@ -95,6 +128,7 @@ def get_feedbacks(
     uid = None if user.role == "admin" else user.id
     items, total = list_feedbacks(
         db, session_id, feedback_type, status, limit, offset, user_id=uid,
+        tenant_id=user.tenant_id,
     )
     return {"items": [f.to_dict() for f in items], "total": total}
 
@@ -109,7 +143,7 @@ def get_feedback_detail(
     fb = get_feedback(db, feedback_id)
     if not fb:
         raise HTTPException(status_code=404, detail="反馈不存在")
-    if user.role != "admin" and fb.user_id != user.id:
+    if fb.tenant_id != user.tenant_id or (user.role != "admin" and fb.user_id != user.id):
         raise HTTPException(status_code=403, detail="无权查看此反馈")
     return fb.to_dict()
 
@@ -121,7 +155,7 @@ def feedback_stats(
 ):
     """反馈统计概览（管理员看全局，普通用户看自己的）。"""
     uid = None if user.role == "admin" else user.id
-    return get_feedback_stats(db, user_id=uid)
+    return get_feedback_stats(db, user_id=uid, tenant_id=user.tenant_id)
 
 
 # ---------------------------------------------------------------------------
@@ -139,7 +173,7 @@ def get_query_logs(
 ):
     """查询日志列表（普通用户只看自己的，管理员看所有）。"""
     uid = None if user.role == "admin" else user.id
-    logs = list_query_logs(db, session_id, kb_id, limit, offset, user_id=uid)
+    logs = list_query_logs(db, session_id, kb_id, limit, offset, user_id=uid, tenant_id=user.tenant_id)
     return [l.to_dict() for l in logs]
 
 
@@ -149,7 +183,8 @@ def query_log_stats(
     db: Session = Depends(get_db),
 ):
     """查询日志统计。"""
-    return get_query_log_stats(db)
+    uid = None if user.role == "admin" else user.id
+    return get_query_log_stats(db, user_id=uid, tenant_id=user.tenant_id)
 
 
 # ---------------------------------------------------------------------------
@@ -157,7 +192,10 @@ def query_log_stats(
 # ---------------------------------------------------------------------------
 
 @router.get("/retrieval")
-def run_retrieval_evaluation(db: Session = Depends(get_db)):
+def run_retrieval_evaluation(
+    user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
     """触发离线检索评估。
 
     需要有标注数据集 data/evaluation/retrieval_test.json。
@@ -173,7 +211,19 @@ def run_retrieval_evaluation(db: Session = Depends(get_db)):
         raise HTTPException(status_code=400, detail="评估数据集为空，请先添加测试数据")
 
     from backend.evaluation.evaluate_retrieval import evaluate_retrieval
-    results = evaluate_retrieval(test_data, db)
+    from backend.core.access_control import build_security_context
+    secured_data = []
+    contexts = {}
+    for item in test_data:
+        kb_id = item.get("kb_id")
+        try:
+            contexts[kb_id] = build_security_context(db, user, kb_id)
+        except PermissionError:
+            continue
+        secured_data.append(item)
+    if not secured_data:
+        raise HTTPException(status_code=403, detail="评估集中没有当前租户可访问的知识库")
+    results = evaluate_retrieval(secured_data, db, security_context=contexts)
     return results
 
 
@@ -189,11 +239,14 @@ def get_recall_data(
     返回每次查询的初始召回 chunk_id 列表和重排序后 chunk_id 列表，
     可配合标注的 relevant_doc_ids 离线计算 Recall@K、Precision@K 等指标。
     """
-    return get_recall_evaluation_data(db, kb_id=kb_id, limit=limit)
+    return get_recall_evaluation_data(db, kb_id=kb_id, limit=limit, tenant_id=user.tenant_id)
 
 
 @router.get("/generation")
-def run_generation_evaluation(db: Session = Depends(get_db)):
+def run_generation_evaluation(
+    user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
     """触发离线生成评估。
 
     需要有标注数据集 data/evaluation/generation_test.json。
@@ -221,8 +274,8 @@ def evaluation_stats(
     """综合统计：反馈 + 查询日志。"""
     uid = None if user.role == "admin" else user.id
     return {
-        "feedback": get_feedback_stats(db, user_id=uid),
-        "query_log": get_query_log_stats(db),
+        "feedback": get_feedback_stats(db, user_id=uid, tenant_id=user.tenant_id),
+        "query_log": get_query_log_stats(db, user_id=uid, tenant_id=user.tenant_id),
     }
 
 
@@ -236,7 +289,7 @@ def update_feedback_status_api(
 ):
     """更新反馈状态（用户可关闭自己的反馈，管理员可审阅/采纳）。"""
     fb = get_feedback(db, feedback_id)
-    if not fb:
+    if not fb or fb.tenant_id != user.tenant_id:
         raise HTTPException(status_code=404, detail="反馈不存在")
     # 普通用户只能关闭自己的反馈
     if user.role != "admin":
@@ -258,10 +311,10 @@ def admin_feedback_stats(
     db: Session = Depends(get_db),
 ):
     """管理员综合统计：反馈统计 + 趋势 + 分布 + 待处理数。"""
-    stats = get_feedback_stats(db)
-    stats["trend"] = get_feedback_trend(db, days=7)
-    stats["distribution"] = get_feedback_distribution(db)
-    stats["pending_count"] = get_pending_feedback_count(db)
+    stats = get_feedback_stats(db, tenant_id=user.tenant_id)
+    stats["trend"] = get_feedback_trend(db, days=7, tenant_id=user.tenant_id)
+    stats["distribution"] = get_feedback_distribution(db, tenant_id=user.tenant_id)
+    stats["pending_count"] = get_pending_feedback_count(db, tenant_id=user.tenant_id)
     return stats
 
 
@@ -278,7 +331,7 @@ def admin_export_feedback(
     """导出反馈数据（CSV 或 JSON）。"""
     data = get_feedback_export(
         db, feedback_type=feedback_type, status=status,
-        kb_id=kb_id, created_after=created_after,
+        kb_id=kb_id, created_after=created_after, tenant_id=user.tenant_id,
     )
     if format == "json":
         return data

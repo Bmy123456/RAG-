@@ -34,8 +34,53 @@ from backend.core.ingestion import Chunk
 # 数据类
 # ---------------------------------------------------------------------------
 
-@dataclass
+@dataclass(init=False)
 class SearchFilter:
+    source_doc_id: int | str | None = None
+    document_version: int | None = None
+    version_state: str | None = None
+
+    def __init__(
+        self,
+        kb_id: int | None = None,
+        file_type: str | None = None,
+        filename: str | None = None,
+        chunk_level: str | None = None,
+        modality: str | None = None,
+        dataset_source: str | None = None,
+        doc_type: str | None = None,
+        created_after: str | None = None,
+        created_before: str | None = None,
+        chunk_ids: list[str] | None = None,
+        source_doc_id: int | str | None = None,
+        document_version: int | None = None,
+        version_state: str | None = None,
+        product_version: str | None = None,
+        tenant_id: int | None = None,
+        user_id: int | None = None,
+        allowed_kb_ids: list[int] | tuple[int, ...] | None = None,
+    ):
+        self.kb_id = kb_id
+        self.file_type = file_type
+        self.filename = filename
+        self.chunk_level = chunk_level
+        self.modality = modality
+        self.dataset_source = dataset_source
+        self.doc_type = doc_type
+        self.created_after = created_after
+        self.created_before = created_before
+        self.chunk_ids = chunk_ids
+        self.source_doc_id = source_doc_id
+        self.document_version = document_version
+        self.version_state = version_state
+        self.product_version = product_version
+        self.tenant_id = tenant_id
+        self.user_id = user_id
+        self.allowed_kb_ids = (
+            tuple(sorted({int(value) for value in allowed_kb_ids}))
+            if allowed_kb_ids is not None
+            else None
+        )
     """元数据过滤条件。
 
     所有字段均为可选，多个字段之间是 AND 关系。
@@ -53,6 +98,67 @@ class SearchFilter:
 
     def is_empty(self) -> bool:
         return all(v is None for v in self.__dict__.values())
+
+    @classmethod
+    def from_security_context(
+        cls,
+        security_context,
+        kb_id: int | None = None,
+        **kwargs,
+    ) -> "SearchFilter":
+        if security_context is None:
+            raise PermissionError("retrieval security context is required")
+        allowed_kb_ids = tuple(int(value) for value in security_context.allowed_kb_ids)
+        if kb_id is None:
+            if len(allowed_kb_ids) != 1:
+                raise PermissionError("knowledge base must be explicitly selected")
+            kb_id = allowed_kb_ids[0]
+        return cls(
+            kb_id=kb_id,
+            tenant_id=int(security_context.tenant_id),
+            user_id=int(security_context.user_id),
+            allowed_kb_ids=allowed_kb_ids,
+            **kwargs,
+        )
+
+    def with_updates(self, **updates) -> "SearchFilter":
+        values = dict(self.__dict__)
+        values.update(updates)
+        return SearchFilter(**values)
+
+    def require_retrieval_authorization(self) -> None:
+        if self.tenant_id is None or self.user_id is None:
+            raise PermissionError("tenant and caller identity are required for retrieval")
+        if self.kb_id is None:
+            raise PermissionError("knowledge base must be explicitly selected for retrieval")
+        if not self.allowed_kb_ids:
+            raise PermissionError("caller has no authorized knowledge bases")
+        if int(self.kb_id) not in self.allowed_kb_ids:
+            raise PermissionError("knowledge base is not authorized for current caller")
+
+    def matches_metadata(self, metadata: dict) -> bool:
+        self.require_retrieval_authorization()
+        try:
+            metadata_tenant_id = int(metadata.get("tenant_id"))
+            metadata_kb_id = int(metadata.get("kb_id"))
+        except (TypeError, ValueError):
+            return False
+        if metadata_tenant_id != int(self.tenant_id):
+            return False
+        if metadata_kb_id not in self.allowed_kb_ids:
+            return False
+        if metadata_kb_id != int(self.kb_id):
+            return False
+        fields = (
+            "file_type", "filename", "chunk_level", "modality",
+            "dataset_source", "doc_type", "source_doc_id",
+            "document_version", "version_state", "product_version",
+        )
+        return all(
+            getattr(self, field_name, None) is None
+            or metadata.get(field_name) == getattr(self, field_name)
+            for field_name in fields
+        )
 
 
 @dataclass
@@ -124,7 +230,11 @@ class BaseVectorStore(ABC):
         ...
 
     @abstractmethod
-    async def get_by_ids(self, chunk_ids: list[str]) -> list[SearchResult]:
+    async def get_by_ids(
+        self,
+        chunk_ids: list[str],
+        search_filter: SearchFilter | None = None,
+    ) -> list[SearchResult]:
         """按 chunk_id 精确获取。"""
         ...
 
@@ -171,13 +281,18 @@ class ChromaVectorStore(BaseVectorStore):
 
     # -- Collection 管理 ----------------------------------------------------
 
-    def _get_collection_name(self, kb_id: int | None = None) -> str:
+    def _get_collection_name(
+        self,
+        kb_id: int | None = None,
+        tenant_id: int | None = 1,
+    ) -> str:
+        if tenant_id is None:
+            raise ValueError("tenant_id is required for tenant-isolated collections")
         if self._collection_mode == "per-kb":
             if kb_id is None:
                 raise ValueError("per-kb 模式下必须提供 kb_id")
-            return f"{self._prefix}{kb_id}"
-        else:
-            return self._default_collection_name
+            return f"tenant_{tenant_id}_{self._prefix}{kb_id}"
+        return f"tenant_{tenant_id}_{self._default_collection_name}"
 
     def _get_or_create_collection(self, name: str):
         client = self._get_client()
@@ -192,6 +307,14 @@ class ChromaVectorStore(BaseVectorStore):
             kb = c.metadata.__dict__.get("kb_id") if hasattr(c.metadata, "kb_id") else None
             if kb is not None:
                 return kb
+        return None
+
+    @staticmethod
+    def _get_tenant_id_from_chunks(chunks: list[Chunk]) -> int | None:
+        for chunk in chunks:
+            tenant_id = getattr(chunk.metadata, "tenant_id", None)
+            if tenant_id is not None:
+                return int(tenant_id)
         return None
 
     # -- 核心操作 -----------------------------------------------------------
@@ -210,14 +333,23 @@ class ChromaVectorStore(BaseVectorStore):
 
         # 按 collection 分组
         groups: dict[str, list[tuple[Chunk, list[float]]]] = {}
+        tenant_id = self._get_tenant_id_from_chunks(chunks)
+        if tenant_id is None:
+            raise ValueError("chunk metadata must include tenant_id")
+        tenant_ids = {int(getattr(chunk.metadata, "tenant_id", tenant_id)) for chunk in chunks}
+        if len(tenant_ids) != 1:
+            raise ValueError("a vector write batch cannot span tenants")
         if self._collection_mode == "per-kb":
             kb_id = self._get_kb_id_from_chunks(chunks)
             if kb_id is None:
                 raise ValueError("per-kb 模式下 chunk metadata 中缺少 kb_id")
-            coll_name = self._get_collection_name(kb_id)
+            kb_ids = {int(getattr(chunk.metadata, "kb_id")) for chunk in chunks}
+            if len(kb_ids) != 1:
+                raise ValueError("a vector write batch cannot span knowledge bases")
+            coll_name = self._get_collection_name(kb_id, tenant_id)
             groups[coll_name] = list(zip(chunks, embeddings))
         else:
-            coll_name = self._get_collection_name()
+            coll_name = self._get_collection_name(tenant_id=tenant_id)
             groups[coll_name] = list(zip(chunks, embeddings))
 
         for coll_name, items in groups.items():
@@ -252,7 +384,9 @@ class ChromaVectorStore(BaseVectorStore):
         collection_hint: str | None = None,
     ) -> list[SearchResult]:
         # 确定要搜索的 collections
-        collections_to_search = self._resolve_search_collections(search_filter, collection_hint)
+        collections_to_search = self._resolve_search_collections(
+            search_filter, collection_hint, for_retrieval=True,
+        )
 
         all_results: list[SearchResult] = []
 
@@ -262,7 +396,7 @@ class ChromaVectorStore(BaseVectorStore):
             except Exception:
                 continue
 
-            where = self._build_where_clause(search_filter) if search_filter else None
+            where = self._build_where_clause(search_filter)
 
             try:
                 result = collection.query(
@@ -283,7 +417,7 @@ class ChromaVectorStore(BaseVectorStore):
                 # 转为相似度分数: score = 1 - distance/2
                 score = max(0.0, 1.0 - distance / 2.0)
 
-                meta = result["metadatas"][0][i] if result["metadatas"] else {}
+                meta = self._restore_metadata(result["metadatas"][0][i] if result["metadatas"] else {})
                 doc = result["documents"][0][i] if result["documents"] else ""
 
                 all_results.append(SearchResult(
@@ -312,6 +446,16 @@ class ChromaVectorStore(BaseVectorStore):
                 continue
 
             where = self._build_where_clause(delete_filter)
+            if delete_filter.chunk_ids:
+                try:
+                    existing = collection.get(ids=delete_filter.chunk_ids, include=[])
+                    ids = existing.get("ids", []) if existing else []
+                    if ids:
+                        collection.delete(ids=ids)
+                        total_deleted += len(ids)
+                except Exception:
+                    continue
+                continue
             if where:
                 try:
                     # 先查询匹配的 IDs
@@ -342,25 +486,35 @@ class ChromaVectorStore(BaseVectorStore):
 
         return total
 
-    async def get_by_ids(self, chunk_ids: list[str]) -> list[SearchResult]:
+    async def get_by_ids(
+        self,
+        chunk_ids: list[str],
+        search_filter: SearchFilter | None = None,
+    ) -> list[SearchResult]:
+        if search_filter is None:
+            raise PermissionError("authorized search filter is required for chunk lookup")
+        search_filter.require_retrieval_authorization()
         if not chunk_ids:
             return []
 
         results: list[SearchResult] = []
         client = self._get_client()
+        where = self._build_where_clause(search_filter)
 
         # 遍历所有 collections 查找
-        for coll_info in client.list_collections():
-            coll_name = coll_info.name if hasattr(coll_info, "name") else str(coll_info)
+        for coll_name in self._resolve_search_collections(
+            search_filter, for_retrieval=True,
+        ):
             try:
                 collection = client.get_collection(coll_name)
                 result = collection.get(
                     ids=chunk_ids,
+                    where=where,
                     include=["documents", "metadatas"],
                 )
                 if result and result["ids"]:
                     for i, cid in enumerate(result["ids"]):
-                        meta = result["metadatas"][i] if result["metadatas"] else {}
+                        meta = self._restore_metadata(result["metadatas"][i] if result["metadatas"] else {})
                         doc = result["documents"][i] if result["documents"] else ""
                         results.append(SearchResult(
                             chunk_id=cid,
@@ -380,27 +534,43 @@ class ChromaVectorStore(BaseVectorStore):
         self,
         search_filter: SearchFilter | None,
         collection_hint: str | None = None,
+        for_retrieval: bool = False,
     ) -> list[str]:
+        if for_retrieval:
+            if search_filter is None:
+                raise PermissionError("retrieval search filter is required")
+            search_filter.require_retrieval_authorization()
+            expected = self._get_collection_name(
+                search_filter.kb_id, search_filter.tenant_id,
+            )
+            if collection_hint and collection_hint != expected:
+                raise PermissionError("collection hint is outside caller authorization")
+            return [expected]
         """确定要搜索的 collection 列表"""
         if collection_hint:
             return [collection_hint]
 
         if self._collection_mode == "per-kb":
             if search_filter and search_filter.kb_id is not None:
-                return [self._get_collection_name(search_filter.kb_id)]
+                return [self._get_collection_name(
+                    search_filter.kb_id, search_filter.tenant_id or 1,
+                )]
             else:
                 # 遍历所有 kb_ 前缀的 collection
                 return self._list_kb_collections()
         else:
-            return [self._get_collection_name()]
+            if search_filter is None or search_filter.tenant_id is None:
+                return self._list_kb_collections()
+            return [self._get_collection_name(tenant_id=search_filter.tenant_id)]
 
-    def _list_kb_collections(self) -> list[str]:
+    def _list_kb_collections(self, tenant_id: int | None = None) -> list[str]:
         """列出所有 kb_ 前缀的 collection"""
         client = self._get_client()
         names = []
         for coll_info in client.list_collections():
             name = coll_info.name if hasattr(coll_info, "name") else str(coll_info)
-            if name.startswith(self._prefix):
+            tenant_prefix = f"tenant_{tenant_id}_" if tenant_id is not None else "tenant_"
+            if name.startswith(tenant_prefix):
                 names.append(name)
         return names
 
@@ -409,6 +579,10 @@ class ChromaVectorStore(BaseVectorStore):
         """将 SearchFilter 转为 ChromaDB where 条件"""
         conditions: list[dict] = []
 
+        if search_filter.tenant_id is not None:
+            conditions.append({"tenant_id": {"$eq": search_filter.tenant_id}})
+        if search_filter.allowed_kb_ids is not None:
+            conditions.append({"kb_id": {"$in": list(search_filter.allowed_kb_ids)}})
         if search_filter.kb_id is not None:
             conditions.append({"kb_id": {"$eq": search_filter.kb_id}})
         if search_filter.file_type is not None:
@@ -423,6 +597,14 @@ class ChromaVectorStore(BaseVectorStore):
             conditions.append({"dataset_source": {"$eq": search_filter.dataset_source}})
         if search_filter.doc_type is not None:
             conditions.append({"doc_type": {"$eq": search_filter.doc_type}})
+        if search_filter.source_doc_id is not None:
+            conditions.append({"source_doc_id": {"$eq": search_filter.source_doc_id}})
+        if search_filter.document_version is not None:
+            conditions.append({"document_version": {"$eq": search_filter.document_version}})
+        if search_filter.version_state is not None:
+            conditions.append({"version_state": {"$eq": search_filter.version_state}})
+        if getattr(search_filter, "product_version", None) is not None:
+            conditions.append({"product_version": {"$eq": search_filter.product_version}})
 
         if not conditions:
             return None
@@ -434,7 +616,24 @@ class ChromaVectorStore(BaseVectorStore):
     def _chunk_metadata_to_dict(meta) -> dict:
         """将 ChunkMetadata dataclass 转为 dict（去掉 None 值字段）"""
         from backend.utils.data_utils import metadata_to_dict
-        return metadata_to_dict(meta)
+        values = metadata_to_dict(meta)
+        return {
+            key: json.dumps(value, ensure_ascii=False) if isinstance(value, (list, dict)) else value
+            for key, value in values.items()
+        }
+
+    @staticmethod
+    def _restore_metadata(metadata: dict) -> dict:
+        restored = {}
+        for key, value in (metadata or {}).items():
+            if isinstance(value, str) and value[:1] in {"[", "{"}:
+                try:
+                    restored[key] = json.loads(value)
+                    continue
+                except json.JSONDecodeError:
+                    pass
+            restored[key] = value
+        return restored
 
 
 # ===========================================================================
@@ -483,12 +682,18 @@ class MilvusVectorStore(BaseVectorStore):
             self._connected = True
         return self._alias
 
-    def _get_collection_name(self, kb_id: int | None = None) -> str:
+    def _get_collection_name(
+        self,
+        kb_id: int | None = None,
+        tenant_id: int | None = 1,
+    ) -> str:
+        if tenant_id is None:
+            raise ValueError("tenant_id is required for tenant-isolated collections")
         if self._collection_mode == "per-kb":
             if kb_id is None:
                 raise ValueError("per-kb 模式下必须提供 kb_id")
-            return f"{self._prefix}{kb_id}"
-        return self._default_collection_name
+            return f"tenant_{tenant_id}_{self._prefix}{kb_id}"
+        return f"tenant_{tenant_id}_{self._default_collection_name}"
 
     def _get_or_create_collection(self, name: str):
         """获取或创建 Milvus collection。"""
@@ -506,6 +711,7 @@ class MilvusVectorStore(BaseVectorStore):
             FieldSchema(name="text", dtype=DataType.VARCHAR,
                        max_length=65535),
             FieldSchema(name="kb_id", dtype=DataType.INT64),
+            FieldSchema(name="tenant_id", dtype=DataType.INT64),
             FieldSchema(name="doc_type", dtype=DataType.VARCHAR,
                        max_length=50, nullable=True),
             FieldSchema(name="chunk_level", dtype=DataType.VARCHAR,
@@ -530,6 +736,14 @@ class MilvusVectorStore(BaseVectorStore):
                 return kb
         return None
 
+    @staticmethod
+    def _get_tenant_id_from_chunks(chunks) -> int:
+        for chunk in chunks:
+            tenant_id = getattr(chunk.metadata, "tenant_id", None)
+            if tenant_id is not None:
+                return int(tenant_id)
+        raise ValueError("chunk metadata must include tenant_id")
+
     # -- 核心操作 -----------------------------------------------------------
 
     async def add_chunks(
@@ -545,23 +759,32 @@ class MilvusVectorStore(BaseVectorStore):
         import asyncio
         from backend.utils.data_utils import metadata_to_dict
 
+        tenant_id = self._get_tenant_id_from_chunks(chunks)
         kb_id = self._get_kb_id_from_chunks(chunks) if self._collection_mode == "per-kb" else None
-        coll_name = self._get_collection_name(kb_id)
+        tenant_ids = {int(getattr(chunk.metadata, "tenant_id", tenant_id)) for chunk in chunks}
+        if len(tenant_ids) != 1:
+            raise ValueError("a vector write batch cannot span tenants")
+        if self._collection_mode == "per-kb":
+            kb_ids = {int(getattr(chunk.metadata, "kb_id")) for chunk in chunks}
+            if len(kb_ids) != 1:
+                raise ValueError("a vector write batch cannot span knowledge bases")
+        coll_name = self._get_collection_name(kb_id, tenant_id)
         coll = self._get_or_create_collection(coll_name)
 
         data = {"chunk_id": [], "embedding": [], "text": [],
-                "kb_id": [], "doc_type": [], "chunk_level": []}
+                "kb_id": [], "tenant_id": [], "doc_type": [], "chunk_level": []}
         for chunk, emb in zip(chunks, embeddings):
             meta = metadata_to_dict(chunk.metadata)
             data["chunk_id"].append(chunk.chunk_id)
             data["embedding"].append(emb)
             data["text"].append(chunk.text)
             data["kb_id"].append(meta.get("kb_id", 0) or 0)
+            data["tenant_id"].append(meta.get("tenant_id", tenant_id) or tenant_id)
             data["doc_type"].append(meta.get("doc_type", ""))
             data["chunk_level"].append(meta.get("chunk_level", "parent"))
             # 其余元数据作为动态字段存储
             for key, val in meta.items():
-                if key not in ("kb_id", "doc_type", "chunk_level"):
+                if key not in ("kb_id", "tenant_id", "doc_type", "chunk_level"):
                     data.setdefault(key, []).append(val)
 
         loop = asyncio.get_event_loop()
@@ -572,21 +795,18 @@ class MilvusVectorStore(BaseVectorStore):
         self, query_embedding, top_k: int = 10,
         search_filter=None, collection_hint: str | None = None,
     ) -> list:
+        if search_filter is None:
+            raise PermissionError("retrieval search filter is required")
+        search_filter.require_retrieval_authorization()
         import asyncio
         from backend.utils.logger import get_logger
         _log = get_logger(__name__)
         loop = asyncio.get_event_loop()
 
         # 确定要搜索的 collections
-        if collection_hint:
-            names = [collection_hint]
-        elif self._collection_mode == "per-kb":
-            if search_filter and search_filter.kb_id is not None:
-                names = [self._get_collection_name(search_filter.kb_id)]
-            else:
-                names = self._list_kb_collections()
-        else:
-            names = [self._get_collection_name()]
+        names = self._resolve_search_collections(
+            search_filter, collection_hint, for_retrieval=True,
+        )
 
         expr = self._build_expr(search_filter) if search_filter else None
         search_params = {"metric_type": "COSINE"}
@@ -602,7 +822,7 @@ class MilvusVectorStore(BaseVectorStore):
                         data=[query_embedding], anns_field="embedding",
                         param=search_params, limit=top_k,
                         expr=expr,
-                        output_fields=["chunk_id", "text", "kb_id",
+                        output_fields=["chunk_id", "text", "kb_id", "tenant_id",
                                       "doc_type", "chunk_level"],
                     ),
                 )
@@ -622,6 +842,7 @@ class MilvusVectorStore(BaseVectorStore):
                     chunk_id=chunk_id, text=text, score=score,
                     metadata={
                         "kb_id": hit.entity.get("kb_id"),
+                        "tenant_id": hit.entity.get("tenant_id"),
                         "doc_type": hit.entity.get("doc_type"),
                         "chunk_level": hit.entity.get("chunk_level"),
                     },
@@ -672,16 +893,22 @@ class MilvusVectorStore(BaseVectorStore):
 
         return total
 
-    async def get_by_ids(self, chunk_ids: list[str]) -> list:
+    async def get_by_ids(self, chunk_ids: list[str], search_filter=None) -> list:
+        if search_filter is None:
+            raise PermissionError("authorized search filter is required for chunk lookup")
+        search_filter.require_retrieval_authorization()
+        if not chunk_ids:
+            return []
         import asyncio
         loop = asyncio.get_event_loop()
-        from pymilvus import utility
 
-        alias = self._get_client()
         results: list[SearchResult] = []
-        expr = f'chunk_id in {json.dumps(chunk_ids)}'
+        id_filter = search_filter.with_updates(chunk_ids=chunk_ids)
+        expr = self._build_expr(id_filter)
 
-        for name in utility.list_collections(using=alias):
+        for name in self._resolve_search_collections(
+            search_filter, for_retrieval=True,
+        ):
             try:
                 coll = self._get_or_create_collection(name)
                 await loop.run_in_executor(None, coll.load)
@@ -689,7 +916,7 @@ class MilvusVectorStore(BaseVectorStore):
                     None,
                     lambda: coll.query(
                         expr=expr,
-                        output_fields=["chunk_id", "text", "kb_id",
+                        output_fields=["chunk_id", "text", "kb_id", "tenant_id",
                                       "doc_type", "chunk_level"],
                     ),
                 )
@@ -700,6 +927,7 @@ class MilvusVectorStore(BaseVectorStore):
                         score=1.0,
                         metadata={
                             "kb_id": row.get("kb_id"),
+                            "tenant_id": row.get("tenant_id"),
                             "doc_type": row.get("doc_type"),
                             "chunk_level": row.get("chunk_level"),
                         },
@@ -712,35 +940,64 @@ class MilvusVectorStore(BaseVectorStore):
 
     # -- 内部工具 -----------------------------------------------------------
 
-    def _list_kb_collections(self) -> list[str]:
+    def _list_kb_collections(self, tenant_id: int | None = None) -> list[str]:
         from pymilvus import utility
         alias = self._get_client()
         return [
             n for n in utility.list_collections(using=alias)
-            if n.startswith(self._prefix)
+            if n.startswith(f"tenant_{tenant_id}_" if tenant_id is not None else "tenant_")
         ]
 
     def _resolve_search_collections(
         self, search_filter, collection_hint: str | None = None,
+        for_retrieval: bool = False,
     ) -> list[str]:
+        if for_retrieval:
+            if search_filter is None:
+                raise PermissionError("retrieval search filter is required")
+            search_filter.require_retrieval_authorization()
+            expected = self._get_collection_name(
+                search_filter.kb_id, search_filter.tenant_id,
+            )
+            if collection_hint and collection_hint != expected:
+                raise PermissionError("collection hint is outside caller authorization")
+            return [expected]
         if collection_hint:
             return [collection_hint]
         if self._collection_mode == "per-kb":
             if search_filter and search_filter.kb_id is not None:
-                return [self._get_collection_name(search_filter.kb_id)]
+                return [self._get_collection_name(
+                    search_filter.kb_id, search_filter.tenant_id or 1,
+                )]
             return self._list_kb_collections()
-        return [self._get_collection_name()]
+        if search_filter is None or search_filter.tenant_id is None:
+            return self._list_kb_collections()
+        return [self._get_collection_name(tenant_id=search_filter.tenant_id)]
 
     @staticmethod
     def _build_expr(search_filter) -> str | None:
         """将 SearchFilter 转为 Milvus expr 表达式。"""
         parts = []
+        if search_filter.tenant_id is not None:
+            parts.append(f'tenant_id == {search_filter.tenant_id}')
+        if search_filter.allowed_kb_ids is not None:
+            allowed = ", ".join(str(value) for value in search_filter.allowed_kb_ids)
+            parts.append(f"kb_id in [{allowed}]")
         if search_filter.kb_id is not None:
             parts.append(f'kb_id == {search_filter.kb_id}')
         if search_filter.doc_type is not None:
             parts.append(f'doc_type == "{search_filter.doc_type}"')
         if search_filter.chunk_level is not None:
             parts.append(f'chunk_level == "{search_filter.chunk_level}"')
+        if search_filter.source_doc_id is not None:
+            parts.append(f'source_doc_id == "{search_filter.source_doc_id}"')
+        if search_filter.document_version is not None:
+            parts.append(f'document_version == {search_filter.document_version}')
+        if search_filter.version_state is not None:
+            parts.append(f'version_state == "{search_filter.version_state}"')
+        if search_filter.chunk_ids:
+            ids = ", ".join(json.dumps(item) for item in search_filter.chunk_ids)
+            parts.append(f"chunk_id in [{ids}]")
         return " && ".join(parts) if parts else None
 
 
@@ -754,7 +1011,7 @@ class QdrantVectorStore(BaseVectorStore):
     async def search(self, query_embedding, top_k=10, search_filter=None, collection_hint=None) -> list: ...
     async def delete(self, delete_filter) -> int: ...
     async def count(self, search_filter=None) -> int: ...
-    async def get_by_ids(self, chunk_ids: list[str]) -> list: ...
+    async def get_by_ids(self, chunk_ids: list[str], search_filter=None) -> list: ...
 
 
 class WeaviateVectorStore(BaseVectorStore):
@@ -767,7 +1024,7 @@ class WeaviateVectorStore(BaseVectorStore):
     async def search(self, query_embedding, top_k=10, search_filter=None, collection_hint=None) -> list: ...
     async def delete(self, delete_filter) -> int: ...
     async def count(self, search_filter=None) -> int: ...
-    async def get_by_ids(self, chunk_ids: list[str]) -> list: ...
+    async def get_by_ids(self, chunk_ids: list[str], search_filter=None) -> list: ...
 
 
 # ===========================================================================

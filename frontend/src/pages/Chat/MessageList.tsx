@@ -10,10 +10,12 @@ interface Props {
   messages: Message[]
   streamingAnswer: string
   streamingSources: import('../../api/chat').Source[]
+  streamingTrace: import('../../api/chat').AnswerTrace
+  streamingAgentTrace: import('../../api/chat').AgentTraceEvent[]
   streaming: boolean
 }
 
-export default function MessageList({ messages, streamingAnswer, streamingSources, streaming }: Props) {
+export default function MessageList({ messages, streamingAnswer, streamingSources, streamingTrace, streamingAgentTrace, streaming }: Props) {
   const endRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -46,6 +48,11 @@ export default function MessageList({ messages, streamingAnswer, streamingSource
             role: 'assistant',
             content: streamingAnswer,
             sources: streamingSources,
+            claims: streamingTrace.claims,
+            citations: streamingTrace.citations,
+            answerMode: streamingTrace.answer_mode,
+            ragMode: streamingAgentTrace.length ? 'agentic' : 'standard',
+            agentTrace: streamingAgentTrace,
           }}
           index={messages.length}
           isStreaming

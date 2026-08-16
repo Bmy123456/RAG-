@@ -86,6 +86,19 @@ def parse_file(file_path: str) -> ParseResult:
     return func(str(path))
 
 
+from backend.core.strategy_registry import BaseDocumentParser, register_parser
+
+
+@register_parser("default")
+class RegisteredFileParser(BaseDocumentParser):
+    """Registry adapter around the existing extension-aware parser."""
+
+    strategy_name = "default"
+
+    def parse(self, file_path: str) -> ParseResult:
+        return parse_file(file_path)
+
+
 # ---------------------------------------------------------------------------
 # PDF — PyMuPDF (fitz)
 # ---------------------------------------------------------------------------
@@ -228,9 +241,9 @@ def parse_html(path_or_url: str) -> ParseResult:
         text = trafilatura.extract(downloaded, include_comments=False, include_tables=True) or ""
     else:
         raw = Path(path_or_url).read_text(encoding="utf-8", errors="replace")
-        text = trafilatura.extract(raw, include_comments=False, include_tables=True) or ""
+        text = raw
 
-    return ParseResult(text=text, file_type="html", metadata={})
+    return ParseResult(text=text, file_type="html", metadata={"contains_html": True})
 
 
 # ---------------------------------------------------------------------------
